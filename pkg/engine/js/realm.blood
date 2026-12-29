@@ -7,8 +7,9 @@ pub fn Runtime.new() -> Runtime fails { std.sys.IoError } {
 }
 
 pub fn Runtime.close(move rt: Runtime) {
-    let Runtime { host, peer_heaps, .. } = move rt
+    let Runtime { host, peer_heaps, system, .. } = move rt
     peer_heaps.drain_with { move peer => peer.close() }
+    if move system is .Some(line) { line.close() }
     host.close()
 }
 

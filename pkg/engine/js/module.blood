@@ -88,7 +88,15 @@ pub fn Runtime.run_module_program(mut rt: Runtime, move tree: js.ast.Program, ur
     evaluate_graph(mut rt, id)?
 }
 
-priv fn resolve_import(rt:Runtime, unit:u32, name:str) -> Option<str> {
+priv fn resolve_import(mut rt:Runtime, unit:u32, name:str) -> Option<str> fails { Throw } {
+    if rt.program.hook.is_object() {
+        let from = if rt.units[unit].referrer is .Some(r) { r.clone() } else { rt.units[unit].name.clone() }
+        let f = rt.program.hook
+        let a = rt.str(from)
+        let b = rt.str(name)
+        let v = rt.call(f, UNDEFINED, [Value.int(0), a, b])?
+        return .Some(rt.to_utf8(v))
+    }
     if rt.units[unit].referrer is .Some(from) { return resolve_url(rt,from,name) }
     resolve_url(rt,rt.units[unit].name,name)
 }
@@ -108,6 +116,12 @@ priv fn resolve_url(rt: Runtime, from: str, name: str) -> Option<str> {
 
 priv fn module_source(mut rt: Runtime, url: str, json: bool) -> str fails { Throw } {
     if rt.modules.sources.get_view(url) is .Some(src) { return base.own(src) }
+    if rt.program.hook.is_object() {
+        let f = rt.program.hook
+        let a = rt.str(url)
+        let v = rt.call(f, UNDEFINED, [Value.int(1), a, Value.bool(json)])?
+        return rt.to_utf8(v)
+    }
     if rt.module_loader is .Some(hook) {
         let load = hook.load
         if load(mut rt.host, url, json) is .Some(src) { return src.clone() }
@@ -208,7 +222,7 @@ priv fn fetch_graph(mut rt: Runtime, url: str, json: bool, entry: Option<view st
             rt.modules.entries[id].deps.push(dep)
             continue
         }
-        let .Some(child) = resolve_import(rt, unit, name) else { fail rt.type_error("Cannot resolve $name") }
+        let .Some(child) = resolve_import(mut rt, unit, name)? else { fail rt.type_error("Cannot resolve $name") }
         let attrs = rt.units[unit].tree.list(req.attributes)
         if attrs.len() == 2 && rt.units[unit].tree.str(attrs[0]).eq("type") {
             let kind = rt.units[unit].tree.str(attrs[1])
@@ -475,7 +489,8 @@ priv fn module_dispatch(mut rt: Runtime, id: u32, base: u32, argc: u32) -> bool 
     } else if id == 5 {
         let arg = rt.arg(a, 0)
         let name = rt.to_text(arg) catch { Throw { v } => { return rt.threw(v) } }
-        let .Some(url) = resolve_import(rt, obj.ix(), name) else {
+        let found = resolve_import(mut rt, obj.ix(), name) catch { Throw { v } => { return rt.threw(v) } }
+        let .Some(url) = found else {
             let error = rt.type_error("Cannot resolve $name")
             return rt.threw(error.v)
         }
@@ -608,7 +623,7 @@ priv fn schedule_import(mut rt: Runtime, unit: u32, x: Value, options: Value, ph
         return
     }
     let referrer = rt.modules.referrers.get(unit) ?? unit
-    let .Some(url) = resolve_import(rt, referrer, name) else { fail rt.type_error("Failed to resolve module specifier '$name'") }
+    let .Some(url) = resolve_import(mut rt, referrer, name)? else { fail rt.type_error("Failed to resolve module specifier '$name'") }
     if rt.modules.dispatcher == NIL {
         let m = rt.add_mod(NativeMod { f: module_dispatch })
         rt.modules.dispatcher = m

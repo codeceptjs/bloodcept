@@ -1,0 +1,82 @@
+<!-- H = 80 + 380 + 80 + 31 = 571 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 571" width="1100" height="571">
+<defs>
+  <filter id="ambient" x="-12%" y="-12%" width="124%" height="124%"><feDropShadow dx="0" dy="4" stdDeviation="9" flood-color="#1a1d28" flood-opacity="0.12"/></filter>
+  <filter id="ambientSoft" x="-12%" y="-12%" width="124%" height="124%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#1a1d28" flood-opacity="0.08"/></filter>
+  <marker id="arrowGold" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#C88800"/></marker>
+</defs>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400..700&amp;display=swap');
+  .kicker { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 11px; letter-spacing: 0.20em; text-transform: uppercase; }
+  .title { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 24px; letter-spacing: -0.020em; font-feature-settings: 'ss01','ss02'; }
+  .body { font-family: 'Inter', sans-serif; font-weight: 500; font-size: 14px; letter-spacing: -0.005em; }
+  .mono-lg { font-family: 'JetBrains Mono', monospace; font-weight: 600; font-size: 14px; }
+  .mono { font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 13px; }
+  .mono-sm { font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 12px; }
+</style>
+<g transform="translate(40, 80)">
+  <g transform="translate(0, 0)">
+    <path d="M0,0 L652,0 L666,-8 L14,-8 Z" fill="#FFF1D6"/>
+    <path d="M652,0 L666,-8 L666,372 L652,380 Z" fill="#F5E5B0"/>
+    <rect width="652" height="380" fill="#FFFBF0" filter="url(#ambient)"/>
+    <text x="24" y="38" class="kicker" fill="#C88800">Main process</text>
+    <text x="24" y="68" class="title" fill="#111827">bloodcept</text>
+    <text x="628" y="38" class="mono-sm" fill="#64748B" text-anchor="end">one binary, no Node, no Chrome</text>
+  </g>
+  <g transform="translate(24, 100)">
+    <path d="M0,0 L240,0 L254,-8 L14,-8 Z" fill="#F1F5F9"/>
+    <path d="M240,0 L254,-8 L254,248 L240,256 Z" fill="#E2E8F0"/>
+    <rect width="240" height="256" fill="#FFFFFF" filter="url(#ambientSoft)"/>
+    <text x="24" y="38" class="kicker" fill="#C88800">JavaScript</text>
+    <text x="24" y="68" class="title" fill="#111827">Test code</text>
+    <rect x="24" y="86" width="192" height="90" rx="8" fill="#FAFAF7" stroke="#F0EDE5" stroke-width="1"/>
+    <text x="38" y="112" class="mono" fill="#1F2937">tests, page objects</text>
+    <text x="38" y="134" class="mono" fill="#1F2937">helpers, plugins</text>
+    <text x="38" y="156" class="mono" fill="#1F2937">CodeceptJS</text>
+    <text x="24" y="204" class="body" fill="#4B5563">Runs in Blood’s JS engine,</text>
+    <text x="24" y="226" class="body" fill="#4B5563">outside of any page.</text>
+  </g>
+  <g transform="translate(374, 100)">
+    <path d="M0,0 L240,0 L254,-8 L14,-8 Z" fill="#F1F5F9"/>
+    <path d="M240,0 L254,-8 L254,248 L240,256 Z" fill="#E2E8F0"/>
+    <rect width="240" height="256" fill="#FFFFFF" filter="url(#ambientSoft)"/>
+    <text x="24" y="38" class="kicker" fill="#C88800">Blood</text>
+    <text x="24" y="68" class="title" fill="#111827">DevTools front</text>
+    <rect x="24" y="86" width="192" height="90" rx="8" fill="#FAFAF7" stroke="#F0EDE5" stroke-width="1"/>
+    <text x="38" y="112" class="mono" fill="#1F2937">tabs</text>
+    <text x="38" y="134" class="mono" fill="#1F2937">browser contexts</text>
+    <text x="38" y="156" class="mono" fill="#1F2937">sessions</text>
+    <text x="24" y="204" class="body" fill="#4B5563">Answers browser calls,</text>
+    <text x="24" y="226" class="body" fill="#4B5563">sends the rest to pages.</text>
+  </g>
+  <g transform="translate(766, 0)">
+    <path d="M0,0 L240,0 L254,-8 L14,-8 Z" fill="#F1F5F9"/>
+    <path d="M240,0 L254,-8 L254,170 L240,178 Z" fill="#E2E8F0"/>
+    <rect width="240" height="178" fill="#FFFFFF" filter="url(#ambient)"/>
+    <text x="24" y="38" class="kicker" fill="#C88800">Own process</text>
+    <text x="24" y="68" class="title" fill="#111827">Page 1</text>
+    <text x="24" y="100" class="body" fill="#4B5563">The site’s JS, same engine,</text>
+    <text x="24" y="122" class="body" fill="#4B5563">own environment and DOM.</text>
+    <text x="24" y="144" class="body" fill="#4B5563">executeScript runs here.</text>
+  </g>
+  <g transform="translate(766, 202)">
+    <path d="M0,0 L240,0 L254,-8 L14,-8 Z" fill="#F1F5F9"/>
+    <path d="M240,0 L254,-8 L254,170 L240,178 Z" fill="#E2E8F0"/>
+    <rect width="240" height="178" fill="#FFFFFF" filter="url(#ambient)"/>
+    <text x="24" y="38" class="kicker" fill="#C88800">Own process</text>
+    <text x="24" y="68" class="title" fill="#111827">Page 2</text>
+    <text x="24" y="100" class="body" fill="#4B5563">The site’s JS, same engine,</text>
+    <text x="24" y="122" class="body" fill="#4B5563">own environment and DOM.</text>
+    <text x="24" y="144" class="body" fill="#4B5563">executeScript runs here.</text>
+  </g>
+  <line x1="282" y1="228" x2="370" y2="228" stroke="#C88800" stroke-width="2.4" stroke-linecap="round" fill="none" marker-start="url(#arrowGold)" marker-end="url(#arrowGold)"/>
+  <text x="326" y="216" class="mono-lg" fill="#C88800" text-anchor="middle">CDP</text>
+  <text x="326" y="250" class="mono-sm" fill="#64748B" text-anchor="middle">in memory</text>
+  <line x1="632" y1="150" x2="762" y2="150" stroke="#C88800" stroke-width="2.4" stroke-linecap="round" fill="none" marker-start="url(#arrowGold)" marker-end="url(#arrowGold)"/>
+  <text x="716" y="138" class="mono-lg" fill="#C88800" text-anchor="middle">CDP</text>
+  <text x="716" y="172" class="mono-sm" fill="#64748B" text-anchor="middle">socket pair</text>
+  <line x1="632" y1="306" x2="762" y2="306" stroke="#C88800" stroke-width="2.4" stroke-linecap="round" fill="none" marker-start="url(#arrowGold)" marker-end="url(#arrowGold)"/>
+  <text x="716" y="294" class="mono-lg" fill="#C88800" text-anchor="middle">CDP</text>
+  <text x="716" y="328" class="mono-sm" fill="#64748B" text-anchor="middle">socket pair</text>
+</g>
+</svg>

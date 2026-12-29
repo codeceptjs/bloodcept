@@ -19,3 +19,6 @@ bench/color-animation/sample-*.png
 bench/color-animation/node_modules/
 
 bench/color-animation/react-bundle.js
+
+# What the tests of bloodcept leave.
+/tests/bloodcept/output/

@@ -63,6 +63,11 @@ priv fn request_method(mut rt: js.Runtime, method: str) -> str fails { js.Throw 
     if upper is "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" { return upper }
     base.own(method)
 }
+/// What a page may not set or read a program outside of any page may.
+priv fn header_guard(rt: js.Runtime, guard: str) -> str {
+    if rt.system.is_some() { return "" }
+    base.own(guard)
+}
 priv fn copy_headers(mut rt: js.Runtime, v: js.Value, guard: str) -> js.Value {
     let h = value_handle(rt,v)
     let list: Vec<net.Header> = []
@@ -131,7 +136,7 @@ pub fn Request_new(mut rt: js.Runtime, input: RequestInfo, init: RequestInit) ->
     if r.mode is .Navigate { fail rt.type_error("Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'.") }
     if r.cache is .OnlyIfCached && !(r.mode is .SameOrigin) { fail rt.type_error("only-if-cached requires same-origin") }
     if r.mode is .NoCors && !(r.method is "GET" | "HEAD" | "POST") { fail rt.type_error("Invalid no-cors method") }
-    let guard = if r.mode is .NoCors { "request-no-cors" } else { "request" }
+    let guard = header_guard(rt,if r.mode is .NoCors { "request-no-cors" } else { "request" })
     if init.headers.is_some() || !r.headers.is_object() {
         let h = make_headers(mut rt,init.headers,guard)?
         r.headers = wrap_headers(mut rt,h)
@@ -178,7 +183,8 @@ pub fn Request_clone(mut rt: js.Runtime, this: Handle) -> Handle fails { js.Thro
         rt.host.slots.request.at[this.ix].body = pair.0
         r.body = pair.1
     }
-    r.headers = copy_headers(mut rt,r.headers,if r.mode is .NoCors { "request-no-cors" } else { "request" })
+    let guard = header_guard(rt,if r.mode is .NoCors { "request-no-cors" } else { "request" })
+    r.headers = copy_headers(mut rt,r.headers,guard)
     let parent = value_handle(rt,r.signal)
     r.signal = fetch_signal(mut rt,parent)
     add_request(mut rt,move r)
@@ -192,7 +198,8 @@ priv fn response_init(mut rt: js.Runtime, init: ResponseInit, has_body: bool) ->
         if b == 127 || b < 32 && b != 9 { fail rt.type_error("Invalid status text") }
     }
     if has_body && null_status(init.status) { fail rt.type_error("Response with null body status cannot have body") }
-    let h = make_headers(mut rt,init.headers,"response")?
+    let guard = header_guard(rt,"response")
+    let h = make_headers(mut rt,init.headers,guard)?
     Response { status:init.status,text:init.status_text.clone(),headers:wrap_headers(mut rt,h) }
 }
 pub fn Response_new(mut rt: js.Runtime, body: Option<BodyInit>, init: ResponseInit) -> Handle fails { js.Throw } {

@@ -17,6 +17,8 @@ priv struct Peer {
     tag: u64 = 0
     ws: bool = false
     pipe: bool = false
+    /// The test program in this very process: it takes what's in `tx` itself.
+    local: bool = false
     rx: std.bytes.Bytes
     tx: std.bytes.Bytes
     sent: u64 = 0
@@ -153,6 +155,8 @@ priv struct CdpPageConfig {
     allow_origins: Vec<str> = []
     /// Trusted local operator setting, parsed only by `serve --cdp`; never from DevTools.
     memory_limit: u64 = js.PAGE_LIMIT
+    /// Where the pages of one test run share what the network may keep.
+    cache_dir: str = ""
 }
 
 priv struct Front {
@@ -288,6 +292,7 @@ priv fn put(fd: i32, bytes: [u8], pipe: bool) -> i64 needs { Sys } {
 }
 
 priv fn flush_peer(mut f: Front, i: u64) needs { std.sys.Poll, Sys } {
+    if f.peers[i].local { return }
     let fd = f.peers[i].out
     let all = f.peers[i].tx.len()
     while f.peers[i].sent < all {

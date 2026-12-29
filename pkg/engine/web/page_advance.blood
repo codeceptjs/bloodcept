@@ -82,6 +82,12 @@ priv fn next_due(h: Host, end: u64) -> u64 {
     at
 }
 
+/// Is there nothing left that could ask the network for something before `end`? No answer, message, timer or
+/// frame is due until then, and no other thread has a part in the page.
+pub fn Host.nothing_before(h: Host, end: u64) -> bool {
+    h.active == 0 && h.backlog.is_empty() && h.bound.is_empty() && h.platform.workers.is_empty() && h.scheduler.virtual_ns == 0 && next_due(h, end) == end
+}
+
 /// Requests whose answer the page may be waiting for. Open sockets and font lists aren't.
 priv fn answers_due(h: Host) -> bool {
     if h.active == 0 { return false }

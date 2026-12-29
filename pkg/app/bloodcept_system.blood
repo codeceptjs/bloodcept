@@ -1,0 +1,160 @@
+/// The thread that makes the system calls of the test program, one after another.
+namespace app
+
+priv fn system_thread(calls: std.sync.Channel<js.SysCall>, answers: std.sync.Sink<js.SysValue>)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc } {
+    while move (try calls.recv()) is .Ok(call) {
+        let js.SysCall { id, args, quiet } = move call
+        let answer = system_answer(id, args)
+        if !quiet { let _ = answers.send(move answer) }
+    }
+}
+
+priv fn system_code(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "ENOENT"
+        .Denied => "EACCES"
+        .Exists => "EEXIST"
+        .NotDir => "ENOTDIR"
+        .IsDir => "EISDIR"
+        .Invalid => "EINVAL"
+        .NotEmpty => "ENOTEMPTY"
+        .TimedOut => "ETIMEDOUT"
+        .BrokenPipe => "EPIPE"
+        .UnexpectedEof => "EIO"
+        .WouldBlock => "EAGAIN"
+        .Other { code } => "E$code"
+    }
+}
+
+priv fn system_text(args: Vec<js.SysValue>, i: u64) -> str {
+    if i < args.len() && args[i] is .Text(s) { s.clone() } else { "" }
+}
+
+priv fn system_number(args: Vec<js.SysValue>, i: u64) -> f64 {
+    if i < args.len() && args[i] is .Number(n) { n } else { 0.0 }
+}
+
+priv fn system_flag(args: Vec<js.SysValue>, i: u64) -> bool {
+    if i < args.len() && args[i] is .Yes(b) { b } else { false }
+}
+
+priv fn system_bytes(args: Vec<js.SysValue>, i: u64) -> Vec<u8> {
+    if i >= args.len() { return [] }
+    match args[i] {
+        .Text(s) => std.bytes.of_str(s)
+        .Bytes(b) => b.clone()
+        _ => []
+    }
+}
+
+priv fn system_kind(kind: std.sys.FileKind) -> js.SysValue {
+    .Number(match kind { .File => 1.0, .Dir => 2.0, .Symlink => 3.0, .Other => 4.0 })
+}
+
+priv fn system_answer(id: u32, args: Vec<js.SysValue>) -> js.SysValue
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc } {
+    try { system_call(id, args)? } catch { std.sys.IoError { kind, .. } => .Fail(system_code(kind)) }
+}
+
+priv fn system_call(id: u32, args: Vec<js.SysValue>) -> js.SysValue
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
+    match id {
+        1 => .Text(std.text.from_utf8_lossy(std.sys.Fs.read(system_text(args, 0))?))
+        2 => .Bytes(std.sys.Fs.read(system_text(args, 0))?)
+        3 => {
+            let fd = std.sys.Fs.open(system_text(args, 0), if system_flag(args, 2) { .Append } else { .Truncate })?
+            let done = try std.sys.Fs.write_all(fd, system_bytes(args, 1))
+            std.sys.Fs.close(move fd)?
+            if done is .Err(e) { fail e }
+            .Nothing
+        }
+        4 => {
+            let path = system_text(args, 0)
+            let r = if system_flag(args, 1) { try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) } else { try std.sys.Fs.stat(path) }
+            match r {
+                .Ok(s) => .List([
+                    system_kind(s.kind), .Number(s.len.to_f64()), .Number(s.modified.ns.to_f64() / 1000000.0)
+                    .Number(s.changed.ns.to_f64() / 1000000.0), .Number(s.mode.to_f64()), .Number(s.inode.to_f64()), .Number(s.dev.to_f64())
+                ])
+                .Err(e) => { if !(e.kind is .NotFound | .NotDir) { fail e }; .Null }
+            }
+        }
+        5 => {
+            let out: Vec<js.SysValue> = []
+            for e in std.sys.Fs.list(system_text(args, 0))? {
+                out.push(.Text(e.name.clone()))
+                out.push(system_kind(e.kind))
+            }
+            .List(move out)
+        }
+        6 => {
+            if system_flag(args, 1) { std.sys.Fs.make_dir_all(system_text(args, 0))? } else { std.sys.Fs.create_dir_mode(system_text(args, 0), 0o777)? }
+            .Nothing
+        }
+        7 => { std.sys.Fs.remove(system_text(args, 0))?; .Nothing }
+        8 => { std.sys.Fs.remove_tree(system_text(args, 0))?; .Nothing }
+        9 => { std.sys.Fs.rename(system_text(args, 0), system_text(args, 1))?; .Nothing }
+        10 => .Text(std.sys.Fs.resolve(system_text(args, 0))?)
+        11 => .Text(std.sys.Fs.read_link(system_text(args, 0))?)
+        12 => { std.sys.Fs.symlink(system_text(args, 0), system_text(args, 1))?; .Nothing }
+        13 => { let _ = std.sys.Fs.copy_file_with(system_text(args, 0), system_text(args, 1), std.sys.CopyOptions {})?; .Nothing }
+        14 => {
+            let path = system_text(args, 0)
+            let fd = std.sys.Fs.open(path, .Read)?
+            let done = try std.os.fchmod(fd.borrow().raw_fd(), system_number(args, 1).to_u32())
+            std.sys.Fs.close(move fd)?
+            if done is .Err(e) { fail std.sys.io_of(e.code, path) }
+            .Nothing
+        }
+        15 => {
+            let at = std.time.Timestamp { ns: (system_number(args, 1) * 1000000.0).to_i64() }
+            let mt = std.time.Timestamp { ns: (system_number(args, 2) * 1000000.0).to_i64() }
+            std.sys.Fs.set_times(system_text(args, 0), .At { value: at }, .At { value: mt })?
+            .Nothing
+        }
+        16 => {
+            let data = system_bytes(args, 1)
+            if system_number(args, 0) == 2.0 { std.sys.Stdio.write_err_bytes(data)? } else { std.sys.Stdio.write_out(data)? }
+            .Nothing
+        }
+        17 => system_exec(args)?
+        18 => match move (try std.sys.Random.bytes(system_number(args, 0).to_u64())) { .Ok(b) => .Bytes(move b), .Err(_) => .Fail("EIO") }
+        19 => match try std.sys.Process.kill(system_number(args, 0).to_u64(), system_number(args, 1).to_i32()) { .Ok(_) => .Nothing, .Err(e) => .Fail(if e.code == 3 { "ESRCH" } else { "EPERM" }) }
+        20 => { std.sys.Clock.sleep(std.time.millis(system_number(args, 0).to_i64())); .Nothing }
+        _ => .Fail("ENOSYS")
+    }
+}
+
+/// JSON `{program, args, cwd, env, timeout, inherit}` in, `[status, signal, stdout, stderr]` out.
+priv fn system_exec(args: Vec<js.SysValue>) -> js.SysValue needs { std.sys.Process } fails { std.sys.IoError } {
+    let v = std.json.Value.parse(system_text(args, 0)) ?? return .Fail("EINVAL")
+    let cmd = std.sys.command(j_str(v, "program"))
+    let list = j_at(v, "args")
+    for i in 0..list.len() { if list.at_view(i) is .Some(x) { cmd.args.push(base.own(x.as_str() ?? "")) } }
+    cmd.cwd = j_str(v, "cwd")
+    let env = j_at(v, "env")
+    let vars: Vec<str> = []
+    for i in 0..env.len() { if env.at_view(i) is .Some(x) { vars.push(base.own(x.as_str() ?? "")) } }
+    cmd.env = .Some(vars)
+    cmd.timeout_ns = j_num(v, "timeout", 0.0).to_u64() * 1_000_000
+    if j_bool(v, "inherit", false) { cmd.stdout = .Inherit; cmd.stderr = .Inherit }
+    let std.sys.BytesOutput { status, stdout, stderr, .. } = std.sys.run_bytes(cmd, 268_435_456)?
+    let code: js.SysValue = if status is .Code { code } { .Number(code.to_f64()) } else { .Null }
+    let signal: js.SysValue = if status is .Signal { number } { .Number(number.to_f64()) } else { .Null }
+    .List([move code, move signal, .Bytes(move stdout), .Bytes(move stderr)])
+}
+
+/// What doesn't change while the program runs, as JSON.
+priv fn system_info() -> str needs { std.sys.Host } {
+    let args: Vec<str> = []
+    for x in std.os.args() { args.push(q(x)) }
+    let env: Vec<str> = []
+    for (k, v) in std.sys.Env.vars() { env.push("${q(k)}:${q(v)}") }
+    let host = std.sys.Env.hostname() ?? "localhost"
+    let exe = std.sys.Process.self_path() ?? ""
+    let cwd = std.sys.Fs.resolve(".") ?? "/"
+    let os: str = if std.os.target() is .MacOs { "darwin" } else if std.os.target() is .Windows { "win32" } else { "linux" }
+    let tty = "[${std.sys.Stdio.is_tty(0)},${std.sys.Stdio.is_tty(1)},${std.sys.Stdio.is_tty(2)}]"
+    "{\"args\":[${std.text.join(args, ",")}],\"env\":{${std.text.join(env, ",")}},\"cwd\":${q(cwd)},\"exe\":${q(exe)},\"host\":${q(host)},\"pid\":${std.sys.Process.pid()},\"platform\":${q(os)},\"tty\":$tty}"
+}

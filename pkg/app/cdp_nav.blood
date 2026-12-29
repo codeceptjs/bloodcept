@@ -390,7 +390,7 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
             c.lifecycle(f, "networkAlmostIdle")
         }
         if c.frames[i].seen.dom && !c.frames[i].seen.idle && c.nav.is_none() && p.host.active == 0
-            && std.perf.now_ns() >= p.host.quiet_since + IDLE_AFTER {
+            && std.perf.now_ns() >= idle_at(p, c.frames[i].seen.load) {
             c.frames[i].seen.idle = true
             c.lifecycle(f, "networkIdle")
         }
@@ -408,6 +408,15 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
 }
 
 priv const IDLE_AFTER: u64 = 500_000_000
+/// Two frames, in which styles, pictures and fonts that a script brought in are asked for.
+priv const IDLE_SOON: u64 = 34_000_000
+
+/// When the network counts as idle: half a second after the last request, as in Chrome, but soon after it
+/// when the document has loaded and nothing is left that could start another.
+priv fn idle_at(p: web.Page, loaded: bool) -> u64 {
+    let end = p.host.quiet_since + IDLE_AFTER
+    if loaded && p.host.nothing_before(end) { p.host.quiet_since + IDLE_SOON } else { end }
+}
 
 /// When the loop must look again though nothing happens.
 priv fn next_look(c: Cdp, p: web.Page) -> u64 {
@@ -423,7 +432,7 @@ priv fn next_look(c: Cdp, p: web.Page) -> u64 {
     for f in c.frames {
         if !f.live || f.worker != 0 || !f.seen.dom { continue }
         if !f.seen.almost { far = std.num.min(far, std.num.max(now + 1_000_000, p.host.quiet_two_since + IDLE_AFTER)) }
-        if !f.seen.idle && p.host.active == 0 { far = std.num.min(far, std.num.max(now + 1_000_000, p.host.quiet_since + IDLE_AFTER)) }
+        if !f.seen.idle && p.host.active == 0 { far = std.num.min(far, std.num.max(now + 1_000_000, idle_at(p, f.seen.load))) }
     }
     far
 }

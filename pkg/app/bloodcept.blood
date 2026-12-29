@@ -1,0 +1,358 @@
+/// `bloodcept`: CodeceptJS and the browser in one program. The JavaScript of CodeceptJS, of its plugins
+/// and of the tests runs in a realm of its own in this process; pages stay processes behind `Front`,
+/// which takes the realm for one more DevTools client. The files of CodeceptJS and of `runtime/` are in
+/// an archive at the end of the executable, or in the file that BLOODCEPT_PACK names.
+namespace app
+
+priv const PACK_MAGIC: str = "BLDCEPT1"
+priv const LOCAL_FD: i32 = 0x7FFF_FFF0
+
+priv const OUT_CDP: u32 = 1
+priv const OUT_HTTP: u32 = 2
+priv const OUT_ABORT: u32 = 3
+
+priv const IN_TICK: i32 = 0
+priv const IN_CDP: i32 = 1
+priv const IN_HTTP: i32 = 2
+priv const IN_SIGNAL: i32 = 3
+priv const IN_IDLE: i32 = 4
+priv const IN_REJECTION: i32 = 5
+priv const IN_ERROR: i32 = 6
+
+/// The archive: files one after another, lines of `path TAB offset TAB length`, where those lines are
+/// (offset and length, eight bytes each) and the magic. Offsets count from the archive's first byte,
+/// which is what its own length, before the magic, is for.
+priv fn program_pack(mut rt: js.Runtime) -> bool needs { std.sys.Host } fails { std.sys.IoError } {
+    let path = std.sys.Env.var("BLOODCEPT_PACK") ?? ""
+    if path == "" { path = if std.os.target() is .Linux { "/proc/self/exe" } else { std.sys.Process.self_path()? } }
+    let fd = std.sys.Fs.open(path, .Read)?
+    let read = try program_unpack(mut rt, fd)
+    std.sys.Fs.close(move fd)?
+    read?
+}
+
+priv fn program_unpack(mut rt: js.Runtime, fd: std.os.Fd) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size = std.sys.Fs.size(fd)?
+    if size < 32 { return false }
+    let tail = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, size - 32, 32, mut tail)?
+    if !std.bytes.ends_with(tail.view_of(), PACK_MAGIC) { return false }
+    let total = std.bytes.load_u64_le(tail.view_of(), 0)
+    let index = std.bytes.load_u64_le(tail.view_of(), 8)
+    let length = std.bytes.load_u64_le(tail.view_of(), 16)
+    if total > size || index > total || length > total - index { return false }
+    let data = std.bytes.Bytes.with_capacity(total)
+    while data.len() < total {
+        let n = std.sys.Fs.read_at(fd, size - total + data.len(), total - data.len(), mut data)?
+        if n == 0 { return false }
+    }
+    let names = std.text.from_utf8_lossy(data.view_range(index, index + length))
+    for line in names.split("\n") {
+        let parts: Vec<str> = []
+        for part in line.split("\t") { parts.push(base.own(part)) }
+        if parts.len() != 3 { continue }
+        rt.program.files.insert(parts[0].clone(), (std.num.parse_u64(parts[1]) ?? 0, std.num.parse_u64(parts[2]) ?? 0))
+    }
+    rt.program.archive = std.bytes.Bytes.into_vec(move data)
+    true
+}
+
+priv fn program_zone(mut rt: js.Runtime) needs { std.sys.Host } {
+    let name = std.sys.Env.var("TZ") ?? ""
+    if name == "UTC" { return }
+    let path: str = if name == "" { "/etc/localtime" } else { "/usr/share/zoneinfo/$name" }
+    if name == "" {
+        let link = std.sys.Fs.read_link(path) ?? ""
+        let at = link.find("zoneinfo/") ?? link.len()
+        if at < link.len() { name = base.own(link[at + 9..]) }
+    }
+    let bytes = std.sys.Fs.read(path) ?? return
+    if js.date.Zone.parse(name, bytes) is .Some(z) { rt.date_zone = move z }
+}
+
+/// Is this program the test runner, rather than the browser it is made of? `bloodcept browser` is the browser.
+priv fn is_program(args: Vec<str>) -> bool needs { std.sys.Host } {
+    if args.len() > 0 && args[0] == "browser" { return false }
+    if std.sys.Env.var("BLOODCEPT_PACK").is_some() { return true }
+    let fd = std.sys.Fs.open(if std.os.target() is .Linux { "/proc/self/exe" } else { std.sys.Process.self_path() ?? "" }, .Read) ?? return false
+    let tail = std.bytes.Bytes.new()
+    let size = std.sys.Fs.size(fd) ?? 0
+    let read = if size < 32 { 0 } else { std.sys.Fs.read_at(fd, size - 32, 32, mut tail) ?? 0 }
+    std.sys.Fs.close(move fd) ?? ()
+    read == 32 && std.bytes.ends_with(tail.view_of(), PACK_MAGIC)
+}
+
+/// A directory of this run alone for what its pages may keep of the network. Empty when there can't be one.
+priv fn program_cache() -> str needs { std.sys.Host } {
+    let dir = std.path.join(std.sys.Env.var("TMPDIR") ?? "/tmp", "bloodcept-${uuid()}")
+    std.sys.Fs.create_dir_mode(dir, 0o700) catch { std.sys.IoError { .. } => return "" }
+    dir
+}
+
+priv fn program_main(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } fails { std.sys.IoError } {
+    let config = net.Config { allow_private: true, allow_file: false, max_body: 268_435_456, timeout_ms: 300_000, connect_timeout_ms: 30_000 }
+    let signals = std.sys.Signals.open([.Term, .Int])?
+    defer { std.sys.Signals.close(move signals) ?? () }
+    let cmds: std.sync.Channel<net.Cmd> = std.sync.Channel.unbounded()
+    let evs: std.sync.Channel<net.Event> = std.sync.Channel.unbounded()
+    let sink = evs.sink()
+    let boot: std.sync.Channel<net.Boot> = std.sync.Channel.unbounded()
+    let tx = cmds.sink()
+    let calls: std.sync.Channel<js.SysCall> = std.sync.Channel.unbounded()
+    let answers: std.sync.Channel<js.SysValue> = std.sync.Channel.unbounded()
+    let ask = calls.sink()
+    let answer = answers.sink()
+    let r = scope {
+        let network = fork { net.run(config, cmds, sink, boot) }
+        let machine = fork { system_thread(calls, answer) }
+        let b = match move (try boot.recv()) { .Ok(b) => b, .Err(_) => net.Boot.disabled(0.0, [0u8; 32]) }
+        let r = try program_run(net.Handle.make(move tx, move evs, move b), js.System.new(move ask, move answers), signals)
+        std.sync.Channel.close(cmds)
+        std.sync.Channel.close(calls)
+        std.tasks.Task.join_ok(move network)
+        std.tasks.Task.join_ok(move machine)
+        r
+    }
+    sink.release()
+    answer.release()
+    cmds.release()
+    calls.release()
+    std.sync.Channel.close_drain(move boot, { move b => b.release() })
+    match r { .Ok(code) => code, .Err(e) => fail e }
+}
+
+priv struct ProgramState {
+    pump: js.Root
+    peer: u64
+    /// Requests of the program by the network thread's number.
+    calls: Map<u64, u64> = Map.new()
+}
+
+priv fn program_run(move net_io: net.Handle, move line: js.System, signals: std.sys.SignalWatcher) -> u8 needs { std.tasks.Tasks, std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } fails { std.sys.IoError } {
+    let io = move net_io
+    defer io.close()
+    let rt = js.Runtime.new() catch { e => { line.close(); fail e } }
+    defer rt.close()
+    rt.set_system(move line)
+    rt.program.info = system_info()
+    if !program_pack(mut rt)? {
+        std.sys.Stdio.eprintln("bloodcept: this executable has no CodeceptJS in it. Build it with runtime/build.sh, or set BLOODCEPT_PACK.")
+        return 2
+    }
+    rt.host.o.memory_limit = 4_294_967_296
+    rt.set_heap_limit(2_147_483_648)
+    rt.host.io.epoch_ms = io.epoch_ms
+    rt.host.io.epoch_ns = io.epoch_ns
+    rt.host.io.seed = io.seed
+    program_zone(mut rt)
+    web.install_bindings(mut rt, true)
+
+    let env: Vec<str> = []
+    for e in std.sys.inherited_env() { env.push(e.clone()) }
+    let kept = program_cache()
+    defer { if kept != "" { let _ = try std.sys.Fs.remove_tree(kept) } }
+    let cfg = CdpConfig { pipe: true, first_page: false, page: CdpPageConfig { width: 1280, height: 720, cache_dir: kept.clone() } }
+    let f = Front { cfg: move cfg, poller: std.sys.Poll.open()?, port: 0, browser_id: uuid(), by_sid: Map.new(), env, scratch: std.bytes.Bytes.zeroed(262_144) }
+    defer {
+        for t in 0..f.targets.len() { stop_page(mut f, t) }
+        while !f.spares.is_empty() { discard_spare(mut f, 0) }
+        stop_launcher(mut f)
+        for k in 0..f.dead.len() {
+            let pid = f.dead[k]
+            let st = std.sys.SpawnStatus { value: 0 }
+            let _ = std.sys.ProcSys.wait(pid, mut st, 0) ?? 0
+        }
+        std.sys.Poll.close(mut f.poller) ?? ()
+    }
+    f.sessions.push(Sess { live: false, sid: "", kind: .Browser, peer: std.u64.MAX })
+    f.contexts.push(Context { id: hex_id(), storage: Map.new(), names: Map.new() })
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) {
+        std.sys.Poll.register_fd(mut f.poller, fd, std.sys.Token { raw: TAG_SIGNAL }, std.sys.Interest.of(.Readable))?
+    }
+    let p = new_peer(LOCAL_FD, 16)
+    p.pipe = true
+    p.local = true
+    let peer = add_peer(mut f, move p)
+    f.peers[peer].home = f.contexts[0].id.clone()
+    f.peers[peer].root = new_session(mut f, "", .Browser, peer, 0, 0)
+
+    let natives = rt.program_object()
+    rt.define_global("__blood", natives)
+    let .Some(at) = rt.program.files.get_cloned("/bloodcept/boot.js") else {
+        std.sys.Stdio.eprintln("bloodcept: the archive has no /bloodcept/boot.js")
+        return 2
+    }
+    let source = std.text.from_utf8_lossy(rt.program.archive[at.0..at.0 + at.1])
+    let pump = rt.eval_script(source, "/bloodcept/boot.js") catch {
+        js.Throw { v } => { std.sys.Stdio.eprintln(rt.format_uncaught(v)); return 1 }
+    }
+    let s = ProgramState { pump: rt.root(pump), peer }
+    program_loop(mut rt, mut f, mut io, mut s, signals)?
+}
+
+/// Tell the program something, run what follows from it, and send what it wants sent. Gives the answer.
+priv fn program_turn(mut rt: js.Runtime, mut f: Front, mut io: net.Handle, mut s: ProgramState, args: [js.Value]) -> f64
+    needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } {
+    let answer: f64 = -1.0
+    let pump = rt.rooted(s.pump)
+    match try rt.call_open(pump, js.UNDEFINED, args) {
+        .Ok(v) => if v.is_number() { answer = v.as_num() }
+        .Err(js.Throw { v }) => program_error(mut rt, s, IN_ERROR, v)
+    }
+    for _ in 0..64 {
+        if rt.program.exit.is_some() { break }
+        match try rt.run_jobs() {
+            .Ok(_) => {}
+            .Err(js.Throw { v }) => { program_error(mut rt, s, IN_ERROR, v); continue }
+        }
+        let lost = rt.take_unhandled()
+        if lost.is_empty() { break }
+        let roots: Vec<js.Root> = []
+        for v in lost { roots.push(rt.root(v)) }
+        for r in roots {
+            let v = rt.rooted(r)
+            rt.unroot(r)
+            program_error(mut rt, s, IN_REJECTION, v)
+        }
+    }
+    let outbox = std.mem.take(mut rt.program.outbox)
+    for m in move outbox {
+        let js.Outgoing { kind, id, text, data } = move m
+        if kind == OUT_CDP { client_message(mut f, s.peer, std.bytes.of_str(text)) }
+        else if kind == OUT_HTTP { program_request(mut io, mut s, id, text, move data) }
+        else if kind == OUT_ABORT {
+            for ours in s.calls.keys_view() { if s.calls.get_cloned(ours) == .Some(id) { io.send(.Cancel(net.ReqId { raw: ours })) } }
+        }
+    }
+    answer
+}
+
+priv fn program_error(mut rt: js.Runtime, s: ProgramState, kind: i32, v: js.Value) needs { std.sys.Host } {
+    if rt.program.exit.is_some() { return }
+    let pump = rt.rooted(s.pump)
+    rt.terminated = false
+    let _ = rt.call(pump, js.UNDEFINED, [js.Value.int(kind), v]) catch {
+        js.Throw { v } => {
+            if rt.program.exit.is_none() {
+                std.sys.Stdio.eprintln(rt.format_uncaught(v))
+                rt.program.exit = .Some(1)
+            }
+            js.UNDEFINED
+        }
+    }
+}
+
+priv fn program_request(mut io: net.Handle, mut s: ProgramState, id: u64, text: str, move body: Vec<u8>) {
+    let v = std.json.Value.parse(text) ?? return
+    let headers: Vec<net.Header> = []
+    let list = j_at(v, "headers")
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(pair) && pair.at_view(0) is .Some(k) && pair.at_view(1) is .Some(x) {
+            headers.push(net.Header { name: base.own(k.as_str() ?? ""), value: base.own(x.as_str() ?? "") })
+        }
+    }
+    let redirect: net.Redirect = match j_str(v, "redirect") { "manual" => .Manual, "error" => .Error, _ => .Follow }
+    let req = net.Request { url: j_str(v, "url"), method: j_str(v, "method"), headers, body: move body, credentials: .Omit, redirect, cache: .NoStore, timeout_ms: j_num(v, "timeout", 0.0).to_u64() }
+    let ours = io.start(move req)
+    s.calls.insert(ours.raw, id)
+}
+
+priv fn program_head(head: net.Head) -> str {
+    let list: Vec<str> = []
+    for h in head.headers { list.push("[${q(h.name)},${q(h.value)}]") }
+    "{\"status\":${head.status},\"statusText\":${q(head.status_text)},\"url\":${q(head.url)},\"redirected\":${head.redirected},\"headers\":[${std.text.join(list, ",")}]}"
+}
+
+priv fn message_end(b: [u8], from: u64) -> u64 {
+    let at = from
+    while at < b.len() && b[at] != 0 { at += 1 }
+    at
+}
+
+priv fn program_loop(mut rt: js.Runtime, mut f: Front, mut io: net.Handle, mut s: ProgramState, signals: std.sys.SignalWatcher) -> u8
+    needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } fails { std.sys.IoError } {
+    prime_pool(mut f)
+    let events: Vec<std.sys.PollEvent> = []
+    loop {
+        // Timers that are due, one turn for each.
+        let next = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_TICK)])
+        while next == 0.0 && rt.program.exit.is_none() { next = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_TICK)]) }
+        if rt.program.exit is .Some(code) { return code }
+
+        while f.peers[s.peer].tx.len() > 0 {
+            let inbox = std.mem.replace(mut f.peers[s.peer].tx, std.bytes.Bytes.new())
+            let at: u64 = 0
+            while at < inbox.len() {
+                let end = message_end(inbox.view_of(), at)
+                let message = rt.read_json_bytes(inbox.view_range(at, end)) catch { js.Throw { .. } => { at = end + 1; continue } }
+                let _ = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_CDP), message])
+                if rt.program.exit is .Some(code) { return code }
+                at = end + 1
+            }
+            next = 0.0
+        }
+        while io.next(0) is .Some(e) {
+            program_answer(mut rt, mut f, mut io, mut s, e)
+            if rt.program.exit is .Some(code) { return code }
+            next = 0.0
+        }
+        if next == 0.0 { flush_owed(mut f); if f.peers[s.peer].tx.len() > 0 { continue } }
+
+        if next < 0.0 && s.calls.is_empty() {
+            let code = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_IDLE)])
+            if rt.program.exit is .Some(n) { return n }
+            if code >= 0.0 { return (code.to_i64() & 255).to_u8() }
+            continue
+        }
+
+        expire_spares(mut f)
+        assign_waiters(mut f)
+        reap(mut f)
+        flush_owed(mut f)
+        let wait = front_wait(f) ?? std.u64.MAX
+        if next >= 0.0 { wait = std.num.min(wait, (next * 1000000.0).to_u64()) }
+        if !s.calls.is_empty() { wait = std.num.min(wait, 1_000_000) }
+        if f.peers[s.peer].tx.len() > 0 { wait = 0 }
+        events.clear()
+        let _ = std.sys.Poll.wait(mut f.poller, mut events, if wait == std.u64.MAX { .None } else { .Some(wait) })?
+        for e in events {
+            let tag = e.token.raw
+            if tag & TAG_SPARE != 0 { spare_event(mut f, e); continue }
+            if tag == TAG_LAUNCHER {
+                if e.readable || e.error || e.hangup { stop_launcher(mut f) } else if e.writable { flush_launcher(mut f) }
+                continue
+            }
+            if tag == TAG_SIGNAL {
+                if std.sys.Signals.try_recv(signals)? is .Some(signal) {
+                    let name = rt.str(if signal is .Term { "SIGTERM" } else { "SIGINT" })
+                    let _ = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_SIGNAL), name])
+                    if rt.program.exit is .Some(code) { return code }
+                }
+                continue
+            }
+            let low = tag & 0xFF_FFFF
+            if tag & TAG_TARGET != 0 && low < f.targets.len() && f.targets[low].tag == tag && f.targets[low].fd >= 0 { page_event(mut f, low, e) }
+        }
+    }
+}
+
+priv fn program_answer(mut rt: js.Runtime, mut f: Front, mut io: net.Handle, mut s: ProgramState, e: net.Event) needs { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } {
+    match e {
+        .Head { id, head } => {
+            let theirs = s.calls.get_cloned(id.raw) ?? return
+            let text = rt.str(program_head(head))
+            let _ = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_HTTP), js.Value.num(theirs.to_f64()), text])
+        }
+        .Done { id, bytes } => {
+            let theirs = s.calls.remove(id.raw) ?? return
+            let body = rt.bytes_object(bytes.clone(), true) ?? js.NULL
+            let _ = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_HTTP), js.Value.num(theirs.to_f64()), js.NULL, body])
+        }
+        .Failed { id, kind, message, .. } => {
+            let theirs = s.calls.remove(id.raw) ?? return
+            let text = rt.str("$kind: $message")
+            let _ = program_turn(mut rt, mut f, mut io, mut s, [js.Value.int(IN_HTTP), js.Value.num(theirs.to_f64()), js.NULL, js.NULL, text])
+        }
+        _ => {}
+    }
+}

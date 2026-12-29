@@ -122,7 +122,7 @@ pub struct Def {
 
 /// Something to do when the script that is running has finished.
 @derive(Copy)
-pub struct Job { pub cause: web.Cause = web.Cause {}, pub kind: u8, pub a: Value, pub b: Value, pub c: Value, pub d: Value, pub realm: u32 }
+pub struct Job { pub cause: web.Cause = web.Cause {}, pub kind: u8, pub a: Value, pub b: Value, pub c: Value, pub d: Value, pub realm: u32, pub context: Value = UNDEFINED }
 
 @derive(Copy)
 pub struct Frame {
@@ -185,6 +185,8 @@ pub linear struct Runtime {
     pub sync_hook: Option<web.SyncHook> = .None
     pub module_loader: Option<ModuleLoader> = .None
     priv modules: ModuleMap = ModuleMap {}
+    pub program: Program = Program {}
+    pub system: Option<System> = .None
     pub scope_infos: Vec<ScopeInfo>
     /// Counts changes that inline caches on prototype chains must notice: see `shape.blood`.
     pub epoch: u32

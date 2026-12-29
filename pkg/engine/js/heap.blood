@@ -694,6 +694,7 @@ priv fn mark_roots(mut rt: Runtime) {
     for i in 0..rt.realms.len() { rt.mark(rt.realms[i].lexical) }
     for i in 0..rt.symbol_registry.len() { rt.mark(rt.symbol_registry[i]) }
     for i in 0..rt.unhandled.len() { rt.mark(rt.unhandled[i]) }
+    rt.mark(rt.program.context)
     let top = rt.top.to_u64()
     for i in 0..std.num.min(top, rt.stack.len()) { rt.mark(rt.stack[i]) }
     // What is above is left over; wipe it, or it could name a cell that is freed now and marked later.
@@ -711,6 +712,7 @@ priv fn mark_roots(mut rt: Runtime) {
         rt.mark(j.b)
         rt.mark(j.c)
         rt.mark(j.d)
+        rt.mark(j.context)
     }
     for i in 0..rt.handlers.len() { rt.mark(rt.handlers[i].env) }
     for i in 0..rt.frames.len() { rt.mark(rt.frames[i].new_target) }
