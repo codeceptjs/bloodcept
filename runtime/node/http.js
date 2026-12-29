@@ -44,6 +44,7 @@ class ClientRequest extends Writable {
     super({
       write(chunk, encoding, next) { parts.push(typeof chunk === 'string' ? Buffer.from(chunk, encoding) : chunk); next() },
       final: next => { this._go(Buffer.concat(parts)); next() },
+      autoDestroy: false,
     })
     const host = options.hostname || options.host || 'localhost'
     const port = options.port || (String(host).match(/:(\d+)$/) || [])[1]
@@ -102,12 +103,13 @@ class ClientRequest extends Writable {
       this.res = new IncomingMessage(head, bytes)
       this.res.req = this
       this.res.url = head.url
+      this.res.once('close', () => this.destroy())
       if (!this.emit('response', this.res)) this.res.resume()
     })
   }
 }
 const failure = (text, host) => {
-  const code = /refused/i.test(text) ? 'ECONNREFUSED' : /resolve|not found|name/i.test(text) ? 'ENOTFOUND' : /time/i.test(text) ? 'ETIMEDOUT' : /reset|closed/i.test(text) ? 'ECONNRESET' : 'ECONNABORTED'
+  const code = /refused/i.test(text) ? 'ECONNREFUSED' : /resolve|not found|name|Dns/i.test(text) ? 'ENOTFOUND' : /time/i.test(text) ? 'ETIMEDOUT' : /reset|closed/i.test(text) ? 'ECONNRESET' : 'ECONNABORTED'
   return Object.assign(new Error((code === 'ENOTFOUND' ? 'getaddrinfo ' : 'connect ') + code + ' ' + host + (code === 'ECONNABORTED' ? ' (' + text + ')' : '')), { code, errno: code, syscall: code === 'ENOTFOUND' ? 'getaddrinfo' : 'connect', hostname: host })
 }
 const make = protocol => {

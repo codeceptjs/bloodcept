@@ -302,7 +302,11 @@ class BloodBrowser extends CDPBrowser {
 
   async amOnPage(url) {
     this.frames = []
-    return super.amOnPage(url)
+    const address = this._url(url)
+    const { loaderId, errorText } = await this.cdp.send('Page.navigate', { url: address }, this.sessionId)
+    if (errorText) throw new Error(`Cannot open ${address}: ${errorText}`)
+    await this._waitForPageLoad(loaderId, `Page did not load in ${this.options.getPageTimeout}s`)
+    await this._probeCapabilities()
   }
 
   async grabCurrentUrl() {
