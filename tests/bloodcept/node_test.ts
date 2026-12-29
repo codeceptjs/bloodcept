@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
+import http from 'node:http'
 import os from 'node:os'
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -22,4 +23,16 @@ Scenario('types, files, commands and requests', async () => {
   assert.equal(page.status, 200)
   assert.match(await page.text(), /<h1>Hello<\/h1>/)
   assert.equal((await fetch(process.env.SMOKE_URL + '/nothing')).status, 404)
+})
+
+Scenario('requests with the http module', async () => {
+  const get = (url: string) => new Promise<string>((done, fail) => {
+    http.get(url, response => {
+      let body = String(response.statusCode)
+      response.on('data', chunk => (body += chunk))
+      response.on('end', () => done(body))
+    }).on('error', fail)
+  })
+  assert.match(await get(process.env.SMOKE_URL + '/'), /^200[^]*<h1>Hello<\/h1>/)
+  await assert.rejects(get('http://127.0.0.1:65533/'), { code: 'ECONNREFUSED' })
 })

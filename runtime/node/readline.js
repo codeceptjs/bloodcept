@@ -7,7 +7,11 @@ class Interface extends EventEmitter {
     this.closed = false
     this.line = ''
     const input = this.input
-    if (input && input !== process.stdin && input.on) {
+    if (input === process.stdin) {
+      // As in Node when nothing is connected to its input.
+      process.stderr.write('bloodcept cannot read from the terminal and goes on without an answer\n')
+      setImmediate(() => this.close())
+    } else if (input && input.on) {
       let rest = ''
       input.on('data', chunk => {
         const lines = (rest + chunk).split(/\r?\n/)

@@ -1,5 +1,6 @@
 import assert from 'node:assert'
-import { within, session } from 'codeceptjs'
+import { within, session, pause } from 'codeceptjs'
+import { tryTo } from 'codeceptjs/effects'
 
 Feature('Browser')
 
@@ -55,6 +56,18 @@ Scenario('screenshot', ({ I }) => {
   I.saveScreenshot('page.png')
   I.amInPath('output')
   I.seeFile('page.png')
+})
+
+Scenario('a page that cannot be opened', async ({ I }) => {
+  assert.equal(await tryTo(() => I.amOnPage('http://127.0.0.1:65533/')), false)
+  I.amOnPage('/')
+  I.see('Hello', 'h1')
+})
+
+Scenario('pause goes on without a terminal', ({ I }) => {
+  I.amOnPage('/')
+  pause()
+  I.see('Hello', 'h1')
 })
 
 Scenario('this one fails @fails', ({ I }) => {
