@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import { exec } from 'node:child_process'
+import { promisify } from 'node:util'
+
+type Person = { name: string; age?: number }
+enum Mode {
+  Fast = 'fast',
+}
+
+Feature('Node and TypeScript')
+
+Scenario('types, files, commands and requests', async () => {
+  const person: Person = { name: 'Zoe' }
+  assert.equal(person.name + Mode.Fast, 'Zoefast')
+  await fs.writeFile('output/some.txt', 'some text')
+  assert.equal(await fs.readFile('output/some.txt', 'utf8'), 'some text')
+  const { stdout } = await promisify(exec)('echo $((40 + 2)) && uname -s')
+  assert.equal(stdout, '42\n' + os.type() + '\n')
+  const page = await fetch(process.env.SMOKE_URL + '/')
+  assert.equal(page.status, 200)
+  assert.match(await page.text(), /<h1>Hello<\/h1>/)
+  assert.equal((await fetch(process.env.SMOKE_URL + '/nothing')).status, 404)
+})

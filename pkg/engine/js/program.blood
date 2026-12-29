@@ -1,0 +1,262 @@
+/// A realm for a program outside of any page: an archive of files it was shipped with, a module resolver
+/// of its own, messages it wants sent, and a line to the thread that makes its system calls. As
+/// everything here, natives hold no authority: `sys` only asks, and the host decides what it answers.
+namespace js
+
+/// An argument or an answer of a system call.
+pub enum SysValue {
+    Nothing
+    Null
+    Yes(bool)
+    Number(f64)
+    Text(str)
+    Bytes(Vec<u8>)
+    List(Vec<SysValue>)
+    /// The call failed, with this code.
+    Fail(str)
+}
+
+pub struct SysCall {
+    pub id: u32
+    pub args: Vec<SysValue>
+    /// Nobody waits for an answer.
+    pub quiet: bool = false
+}
+
+pub linear struct System {
+    pub calls: std.sync.Sink<SysCall>
+    pub answers: std.sync.Channel<SysValue>
+}
+
+pub fn System.new(move calls: std.sync.Sink<SysCall>, move answers: std.sync.Channel<SysValue>) -> System {
+    System { calls: move calls, answers: move answers }
+}
+
+pub fn System.close(move s: System) {
+    let System { calls, answers } = move s
+    calls.close()
+    calls.release()
+    answers.release()
+}
+
+pub fn Runtime.set_system(mut rt: Runtime, move line: System) {
+    let old = std.mem.replace(mut rt.system, .Some(move line))
+    if move old is .Some(l) { l.close() }
+}
+
+pub struct Outgoing { pub kind: u32, pub id: u64, pub text: str, pub data: Vec<u8> = [] }
+
+pub struct Program {
+    /// `hook(0, referrer, specifier)` gives a module's address, `hook(1, address, json)` its source.
+    pub hook: Value = UNDEFINED
+    pub outbox: Vec<Outgoing> = []
+    pub archive: Vec<u8> = []
+    pub files: Map<str, (u64, u64)> = Map.new()
+    pub exit: Option<u8> = .None
+    /// Follows a program through its promises: what `context` was where a reaction was made it is again where
+    /// that runs. `AsyncLocalStorage` is made of it.
+    pub context: Value = UNDEFINED
+    /// JSON of the arguments, the environment and the like, which don't change.
+    pub info: str = "{}"
+}
+
+/// Rejected promises nobody has handled: their reasons.
+pub fn Runtime.take_unhandled(mut rt: Runtime) -> Vec<Value> {
+    let out: Vec<Value> = []
+    for p in std.mem.take(mut rt.unhandled) {
+        if rt.hidden(p, 4) != TRUE { out.push(rt.hidden(p, 1)) }
+    }
+    out
+}
+
+/// `require` of a module: load, link and run it now. One that awaits at its top level can't be had this way.
+priv fn import_now(mut rt: Runtime, url: str) -> Value fails { Throw } {
+    let id = load_graph(mut rt, url, false, .None, false)?
+    let p = evaluate_graph(mut rt, id)?
+    let state = rt.hidden(p, 0).bits
+    if state == 2 {
+        rt.mark_promise_handled(p)
+        fail Throw { v: rt.hidden(p, 1) }
+    }
+    if state != 1 { fail rt.type_error("require() of a module with top-level await: $url") }
+    rt.modules.entries[id].ns
+}
+
+/// The object a program's own JavaScript reaches all this through.
+pub fn Runtime.program_object(mut rt: Runtime) -> Value {
+    let m = rt.add_mod(NativeMod { f: program_dispatch })
+    let o = rt.new_object()
+    rt.install(o, m, [
+        Def { name: "sys", id: 1, len: 1 }, Def { name: "tell", id: 2, len: 1 }, Def { name: "info", id: 3 }, Def { name: "exit", id: 4, len: 1 }
+        Def { name: "now", id: 5 }, Def { name: "compile", id: 6, len: 2 }, Def { name: "importNow", id: 7, len: 1 }
+        Def { name: "setModuleHook", id: 8, len: 1 }, Def { name: "archiveText", id: 9, len: 1 }, Def { name: "archiveBytes", id: 10, len: 1 }
+        Def { name: "archiveNames", id: 11 }, Def { name: "send", id: 12, len: 4 }, Def { name: "utf8", id: 13, len: 1 }
+        Def { name: "encode", id: 14, len: 1 }, Def { name: "base64", id: 15, len: 2 }, Def { name: "unbase64", id: 16, len: 2 }
+        Def { name: "latin1", id: 17, len: 1 }, Def { name: "memory", id: 18 }, Def { name: "hash", id: 19, len: 2 }, Def { name: "hmac", id: 20, len: 3 }
+        Def { name: "zip", id: 21, len: 2 }, Def { name: "collect", id: 22 }
+        Def { name: "context", id: 23 }, Def { name: "setContext", id: 24, len: 1 }
+    ])
+    o
+}
+
+priv fn program_dispatch(mut rt: Runtime, id: u32, base: u32, argc: u32) -> bool {
+    let v = program_native(mut rt, id, Args { base, argc }) catch { Throw { v } => return rt.threw(v) }
+    rt.ret = v
+    true
+}
+
+priv fn program_text(mut rt: Runtime, a: Args, i: u32) -> str fails { Throw } {
+    let v = rt.arg(a, i)
+    rt.to_text(v)?
+}
+
+priv fn program_bytes(mut rt: Runtime, a: Args, i: u32) -> Vec<u8> fails { Throw } {
+    let v = rt.arg(a, i)
+    if v.is_nullish() { return [] }
+    if v.is_object() && rt.buffer_span(v) is .Some((index, off, len)) {
+        return std.slice.to_vec(rt.buffers[index][off..off + len])
+    }
+    std.bytes.of_str(rt.to_text(v)?)
+}
+
+priv fn program_number(mut rt: Runtime, a: Args, i: u32) -> f64 fails { Throw } {
+    let v = rt.arg(a, i)
+    rt.to_number(v)?
+}
+
+priv fn sys_value(mut rt: Runtime, v: Value) -> SysValue fails { Throw } {
+    if v.is_undefined() { return .Nothing }
+    if v.is_null() { return .Null }
+    if v.is_bool() { return .Yes(v == TRUE) }
+    if v.is_number() { return .Number(v.as_num()) }
+    if v.is_object() && rt.buffer_span(v) is .Some((index, off, len)) {
+        return .Bytes(std.slice.to_vec(rt.buffers[index][off..off + len]))
+    }
+    .Text(rt.to_text(v)?)
+}
+
+priv fn js_value(mut rt: Runtime, move v: SysValue) -> Value fails { Throw } {
+    match move v {
+        .Nothing => UNDEFINED
+        .Null => NULL
+        .Yes(b) => Value.bool(b)
+        .Number(n) => Value.num(n)
+        .Text(s) => rt.str(s)
+        .Bytes(b) => rt.bytes_object(move b, true)?
+        .List(items) => {
+            let out: Vec<Value> = []
+            for x in move items { out.push(js_value(mut rt, move x)?) }
+            rt.new_array(out)
+        }
+        .Fail(code) => fail rt.type_error(code)
+    }
+}
+
+priv fn program_call(mut rt: Runtime, a: Args, quiet: bool) -> Value fails { Throw } {
+    let id = program_number(mut rt, a, 0)?.to_u32()
+    let args: Vec<SysValue> = []
+    for i in 1..a.argc {
+        let v = rt.arg(a, i)
+        args.push(sys_value(mut rt, v)?)
+    }
+    let answer: SysValue = .Fail("ENOSYS")
+    if rt.system is .Some(line) {
+        let _ = line.calls.send(SysCall { id, args: move args, quiet })
+        if quiet { return UNDEFINED }
+        if move (try line.answers.recv()) is .Ok(v) { answer = move v }
+    }
+    js_value(mut rt, move answer)?
+}
+
+priv fn program_native(mut rt: Runtime, id: u32, a: Args) -> Value fails { Throw } {
+    match id {
+        1 => program_call(mut rt, a, false)?
+        2 => program_call(mut rt, a, true)?
+        3 => { let text = rt.program.info.clone(); rt.str(text) }
+        4 => {
+            rt.program.exit = .Some((program_number(mut rt, a, 0)?.to_i64() & 255).to_u8())
+            rt.terminated = true
+            fail rt.range_error("exit")
+        }
+        5 => Value.num(std.perf.now_ns().to_f64() / 1000000.0)
+        6 => {
+            let source = program_text(mut rt, a, 0)?
+            let name = program_text(mut rt, a, 1)?
+            eval_source(mut rt, source, name, false)?
+        }
+        7 => { let url = program_text(mut rt, a, 0)?; import_now(mut rt, url)? }
+        8 => {
+            let f = rt.arg(a, 0)
+            rt.program.hook = f
+            // Kept alive the way the literals of a unit are: until the realm goes.
+            rt.consts.push(f)
+            UNDEFINED
+        }
+        9 | 10 => {
+            let path = program_text(mut rt, a, 0)?
+            let .Some(at) = rt.program.files.get_cloned(path) else { return NULL }
+            let part = std.slice.to_vec(rt.program.archive[at.0..at.0 + at.1])
+            if id == 9 { rt.str(std.text.from_utf8_lossy(part)) } else { rt.bytes_object(move part, true)? }
+        }
+        11 => {
+            let names: Vec<str> = []
+            for name in rt.program.files.keys_view() { names.push(name.clone()) }
+            rt.str(std.text.join(names, "\n"))
+        }
+        12 => {
+            let kind = program_number(mut rt, a, 0)?.to_u32()
+            let number = program_number(mut rt, a, 1)?.to_u64()
+            let text = program_text(mut rt, a, 2)?
+            let data = program_bytes(mut rt, a, 3)?
+            rt.program.outbox.push(Outgoing { kind, id: number, text, data })
+            UNDEFINED
+        }
+        13 => { let b = program_bytes(mut rt, a, 0)?; rt.str(std.text.from_utf8_lossy(b)) }
+        14 => { let b = program_bytes(mut rt, a, 0)?; rt.bytes_object(move b, true)? }
+        15 => {
+            let b = program_bytes(mut rt, a, 0)?
+            rt.str(std.enc.base64_str(b, if rt.arg(a, 1) == TRUE { .Url } else { .Standard }))
+        }
+        16 => {
+            let b = program_bytes(mut rt, a, 0)?
+            let out = std.enc.base64_decode_vec(b, if rt.arg(a, 1) == TRUE { .Url } else { .Standard }) ?? fail rt.type_error("Invalid base64")
+            rt.bytes_object(move out, true)?
+        }
+        17 => { let b = program_bytes(mut rt, a, 0)?; rt.str_latin1(b) }
+        18 => Value.num((rt.live_bytes + rt.debt).to_f64())
+        19 => {
+            let kind = program_text(mut rt, a, 0)?
+            let data = program_bytes(mut rt, a, 1)?
+            let out: Vec<u8> = match kind {
+                "md5" => std.slice.to_vec(std.crypto.md5(data))
+                "sha1" => std.slice.to_vec(std.crypto.sha1(data))
+                "sha256" => std.slice.to_vec(std.crypto.sha256(data))
+                "sha512" => std.slice.to_vec(std.crypto.sha512(data))
+                _ => fail rt.type_error("Digest method not supported: $kind")
+            }
+            rt.bytes_object(move out, true)?
+        }
+        20 => {
+            let kind = program_text(mut rt, a, 0)?
+            let key = program_bytes(mut rt, a, 1)?
+            let data = program_bytes(mut rt, a, 2)?
+            if kind != "sha256" { fail rt.type_error("Digest method not supported: $kind") }
+            rt.bytes_object(std.slice.to_vec(std.crypto.hmac_sha256(key, data)), true)?
+        }
+        21 => {
+            let kind = program_text(mut rt, a, 0)?
+            let data = program_bytes(mut rt, a, 1)?
+            let out: Vec<u8> = match kind {
+                "deflate" => std.compress.deflate.deflate_zlib(data)
+                "deflateRaw" => std.compress.deflate.deflate(data)
+                "inflate" => std.compress.deflate.inflate_zlib(data, std.compress.deflate.Options.default()) ?? fail rt.type_error("incorrect header check")
+                "inflateRaw" => std.compress.deflate.inflate(data, std.compress.deflate.Options.default()) ?? fail rt.type_error("invalid stored block lengths")
+                _ => fail rt.type_error("Unknown compression: $kind")
+            }
+            rt.bytes_object(move out, true)?
+        }
+        23 => rt.program.context
+        24 => { rt.program.context = rt.arg(a, 0); UNDEFINED }
+        _ => { rt.want_gc(); UNDEFINED }
+    }
+}
