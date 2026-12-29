@@ -59,7 +59,10 @@ jobs:
             sudo apt-get install -y -qq clang lld fonts-liberation binutils >/dev/null
             # Linked against glibc 2.28, so that it starts on Ubuntu 20.04, Debian 10 and RHEL 8 too.
             echo "BLOOD_SYSROOT=$(packaging/glibc/sysroot.sh "${SYSTEM#linux-}" "$RUNNER_TEMP/sysroot")" >>"$GITHUB_ENV"
-            echo "BLOOD_CC=$PWD/packaging/glibc/clang" >>"$GITHUB_ENV"
+            # As install.sh does it. Without BLOOD_DIRECT_LD=0 Blood calls the linker itself and none of this is used.
+            echo "ORDER_CLANG=$PWD/packaging/glibc/clang" >>"$GITHUB_ENV"
+            echo "BLOOD_CC=$PWD/tools/order/clang" >>"$GITHUB_ENV"
+            echo "BLOOD_DIRECT_LD=0" >>"$GITHUB_ENV"
           fi
           ./install.sh toolchain
           echo "$HOME/.blood/bin" >>"$GITHUB_PATH"
