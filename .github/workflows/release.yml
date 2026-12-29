@@ -1,68 +1,116 @@
-name: Release archive
-# The files of a release for all four systems, as an artifact: the gzipped programs, NOTICES.txt, install.sh and
-# SHA256SUMS. Only the calling Publish workflow can create the public release.
+name: Release
+# Publishing a release builds bloodcept for Linux and macOS and attaches the files to it.
+# Started by hand (Actions > Release > Run workflow) it only builds and tests; the files are on the page of the run.
 on:
-  workflow_call:
-    inputs:
-      version:
-        type: string
-        required: true
-      resume:
-        type: boolean
-        required: true
+  release:
+    types: [published]
   workflow_dispatch:
-    inputs:
-      programs_run:
-        description: Take the programs from this run of the Programs workflow (its ID); empty builds them now
-        type: string
-        default: ''
+
 permissions:
   contents: read
-  actions: read
+
+env:
+  # The CodeceptJS that goes in. runtime/overrides replaces some of its files, so try a newer one before changing this.
+  CODECEPTJS_REF: d4b76242c1045b3ca7b32b08f87fce63dc837252
+
 jobs:
-  programs:
-    if: inputs.programs_run == '' && !inputs.resume
-    uses: ./.github/workflows/programs.yml
-    with:
-      version: ${{ inputs.version || '' }}
-      tests: ${{ inputs.version != '' }}
-  archive:
-    needs: programs
-    if: ${{ !cancelled() && (needs.programs.result == 'success' || needs.programs.result == 'skipped') }}
-    runs-on: jog-4vcpu
-    timeout-minutes: 10
+  build:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux-x64
+            runner: ubuntu-24.04
+          - system: linux-arm64
+            runner: ubuntu-24.04-arm
+          - system: macos-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      SYSTEM: ${{ matrix.system }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Reuse the published files on a retry
-        if: inputs.resume
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          packaging/check-release.sh "$VERSION"
-          gh release download "v$VERSION" --dir release
-          (cd release && sha256sum -c SHA256SUMS)
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: ${{ !inputs.resume }}
+      - uses: actions/checkout@v7
         with:
-          pattern: blood-browser-*
-          merge-multiple: true
-          path: programs
-          run-id: ${{ inputs.programs_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Check and archive
-        if: ${{ !inputs.resume }}
+          repository: codeceptjs/CodeceptJS
+          ref: ${{ env.CODECEPTJS_REF }}
+          path: out/CodeceptJS
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Memory for the compiler
+        # It takes about 17 GB. macOS makes its own swap.
+        if: runner.os == 'Linux'
         run: |
-          cd programs && cat SHA256SUMS-* | sha256sum -c - && cd ..
-          chmod +x programs/blood-browser-linux-x64 programs/blood-browser-linux-arm64
-          programs/blood-browser-linux-x64 version
-          packaging/release.sh release linux-x64=programs/blood-browser-linux-x64 \
-            linux-arm64=programs/blood-browser-linux-arm64 macos-arm64=programs/blood-browser-macos-arm64 \
-            windows-x64=programs/blood-browser-windows-x64.exe
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          packaging/ci/provision-compiler-memory.sh
+      - name: Compiler
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq clang lld fonts-liberation binutils >/dev/null
+            # Linked against glibc 2.28, so that it starts on Ubuntu 20.04, Debian 10 and RHEL 8 too.
+            echo "BLOOD_SYSROOT=$(packaging/glibc/sysroot.sh "${SYSTEM#linux-}" "$RUNNER_TEMP/sysroot")" >>"$GITHUB_ENV"
+            echo "BLOOD_CC=$PWD/packaging/glibc/clang" >>"$GITHUB_ENV"
+          fi
+          ./install.sh toolchain
+          echo "$HOME/.blood/bin" >>"$GITHUB_PATH"
+      - name: Engine
+        run: |
+          blood build pkg/app --release -o out/bloodcept-release
+          # Signed before CodeceptJS goes behind it: codesign refuses a program with something at its end, macOS runs it.
+          if [[ "$RUNNER_OS" == macOS ]]; then codesign --force --sign - --identifier io.codecept.bloodcept out/bloodcept-release; fi
+      - name: CodeceptJS
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          (cd out/CodeceptJS && npm install --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund)
+          cd runtime
+          npm ci --no-audit --no-fund
+          version=${TAG#v}
+          node pack.mjs --core ../out/bloodcept-release --codeceptjs ../out/CodeceptJS --version "${version:-0.0.0-dev}"
+      - name: Test
+        run: |
+          node tests/bloodcept/smoke.mjs out/bloodcept
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            newest=$(objdump -T out/bloodcept-release | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+            echo "Newest glibc symbol: $newest"
+            test "$(printf '%s\nGLIBC_2.28\n' "$newest" | sort -V | tail -1)" = GLIBC_2.28
+          fi
+      - name: Archive
+        run: tar -czf "bloodcept-$SYSTEM.tar.gz" -C out bloodcept NOTICES.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: release
-          path: release/
-          overwrite: true
+          name: bloodcept-${{ matrix.system }}
+          path: bloodcept-${{ matrix.system }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  attach:
+    name: Attach to the release
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bloodcept-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          sha256sum bloodcept-*.tar.gz | tee SHA256SUMS
+          gh release upload "$TAG" bloodcept-*.tar.gz SHA256SUMS --clobber
