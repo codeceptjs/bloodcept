@@ -1,40 +1,97 @@
 # bloodcept
 
-One file that runs CodeceptJS tests: no Node, no browser and no `npm install` of CodeceptJS needed.
+One executable that runs existing [CodeceptJS](https://codecept.io) tests. It needs no Node, downloads no browser, and CodeceptJS does not have to be installed.
 
-```
-cd my-project
-bloodcept run                 # the same commands and options as codeceptjs
-bloodcept run --grep @smoke
-bloodcept browser --help      # the browser it is made of
-```
+It is [Blood Browser](BLOOD-BROWSER.md), a browser written from scratch in the Blood language, with CodeceptJS 4.0.0-rc.1 packed inside. Tests, page objects, custom helpers and plugins run in the browser's own JavaScript engine.
 
-It is [Blood Browser](BLOOD-BROWSER.md) with CodeceptJS inside. The JavaScript of CodeceptJS, of its plugins and of your tests, page objects and helpers runs in the browser's own engine; pages are processes next to it.
+**Status: experimental.** The browser inside is not Chromium, and parts of CodeceptJS and Node are missing. Read [Limitations](docs/bloodcept/limitations.md) before you rely on the results.
 
-## What it does with a config
+## Install
 
-- `Playwright`, `Puppeteer`, `WebDriver`, `Obscura`, `Lightpanda`, `Moli` and `Kitesurf` all mean the browser inside. Their options for timeouts, waiting, window size, emulation and basic auth are used; `video`, `trace` and other recording options are ignored with a message.
-- The `screencast` plugin records an animated PNG (`.apng`) and subtitles, without the captions Playwright draws into its video.
-- Other helpers (REST, ApiDataFactory, FileSystem, your own) and plugins run as they are. Packages they import are taken from the project's `node_modules`.
-- TypeScript tests, page objects and configs need no loader. Types are removed, not checked. `namespace`, decorators and `paths` of `tsconfig.json` don't work yet.
-- Tests of one run share an HTTP cache, which Playwright's do not. Turn it off with `httpCache: false` in the helper's config.
+| System | File |
+| --- | --- |
+| Linux x86-64 with AVX2 | `bloodcept-linux-x64.tar.gz` |
+| Linux Arm64 with dot-product instructions (Armv8.2) | `bloodcept-linux-arm64.tar.gz` |
+| macOS 15 or later on Apple silicon | `bloodcept-macos-arm64.tar.gz` |
 
-## What is missing
+Linux needs glibc 2.28 or later (Ubuntu 20.04, Debian 10, RHEL 8). There is no program for Windows or Intel Macs.
 
-- `run-workers` and `run-multiple`, `pause()` and other terminal input, native addons, servers started inside the test process.
-- Playwright's own API. `usePlaywrightTo` and `helpers.Playwright.page` have the most used methods of `page`; the rest fails with a message that names the method.
-- Request mocking (`mockRoute`), `waitForRequest`, `waitForResponse`, downloads, HAR and WebSocket recording.
-- Of Node's modules: sockets (`net`, `tls`, `dgram`, `http2`), `cluster`, worker threads and Brotli. Importing them works, calling them fails with a message that names the function.
-- Only Linux x86-64 has been built and tried.
-
-## Building
-
-```
-runtime/build.sh ../CodeceptJS
+```sh
+curl -fsSL https://github.com/codeceptjs/bloodcept/releases/latest/download/bloodcept-linux-x64.tar.gz | tar -xz
+./bloodcept --version        # the version of the CodeceptJS inside
 ```
 
-This needs Docker for the compiler and Node for packing. After a change in `runtime/` or CodeceptJS alone, `cd runtime && node pack.mjs --core ../out/bloodcept-release` is enough and takes seconds.
+On another system, use its file name from the table.
 
-- `pkg/app/bloodcept.blood`, `pkg/app/bloodcept_system.blood`, `pkg/engine/js/program.blood`: the process, its event loop and what JavaScript can ask of the system.
-- `runtime/boot.js`, `runtime/node/`: module loading, timers and Node's built-in modules. `runtime/pack.mjs` bundles the libraries behind them; modules without a file here come from [unenv](https://github.com/unjs/unenv).
-- `runtime/overrides/`: files that replace those of CodeceptJS, mainly the browser helper.
+**There is no release yet.** Until the first one, [build the program](docs/bloodcept/development.md#build) or take it from the page of a finished run of the [Release workflow](https://github.com/codeceptjs/bloodcept/actions/workflows/release.yml).
+
+- Move `bloodcept` to a directory in your `PATH`, such as `/usr/local/bin`. The examples below expect it there.
+- On macOS, download with `curl` as above. The program is not notarized, so Gatekeeper stops a copy downloaded with a web browser.
+- Pages need system fonts to look right, for example the package `fonts-liberation`. Without any, one built-in font is used.
+- `install.sh` and `install.ps1` in this repository install Blood Browser, not bloodcept.
+
+## First run
+
+In a project that already has CodeceptJS tests, run `bloodcept run` where you would run `npx codeceptjs run`.
+
+To try it without a project, make a directory with three files.
+
+`codecept.conf.js`:
+
+```js
+export const config = {
+  tests: './*_test.js',
+  output: './output',
+  helpers: {
+    Playwright: {
+      url: 'file://' + import.meta.dirname, // or the address of your application
+    },
+  },
+}
+```
+
+`shop.html`:
+
+```html
+<h1>Shop</h1>
+<label>Name <input></label>
+<button onclick="document.querySelector('h1').textContent = 'Hello, ' + document.querySelector('input').value">Greet</button>
+```
+
+`shop_test.js`:
+
+```js
+Feature('Shop')
+
+Scenario('greets a visitor', ({ I }) => {
+  I.amOnPage('/shop.html')
+  I.fillField('Name', 'Ann')
+  I.click('Greet')
+  I.see('Hello, Ann', 'h1')
+})
+```
+
+```sh
+bloodcept run --steps
+```
+
+## What works and what does not
+
+Works: the usual commands and options of CodeceptJS, configs written for Playwright, Puppeteer or WebDriver, page objects, custom helpers, most plugins, Gherkin, TypeScript without setup, and packages from `node_modules`.
+
+Does not work: the interactive shell of `pause()` and everything else that reads from the terminal, `run-workers`, request mocking, downloads, most of Playwright's own API, and packages that open sockets themselves or have native code. The full list is in [Limitations](docs/bloodcept/limitations.md).
+
+On one Linux x86-64 machine the program starts in about 0.3 s, and the acceptance suite of CodeceptJS (129 tests) takes 35 to 45 s, against about 2 minutes with Node and Playwright. The program is about 43 MB.
+
+## Documentation
+
+- [Usage](docs/bloodcept/usage.md): commands, configuration, plugins, helpers, TypeScript
+- [Continuous integration](docs/bloodcept/ci.md): GitHub Actions, GitLab CI, Docker
+- [Limitations](docs/bloodcept/limitations.md): what is missing or behaves differently
+- [Development](docs/bloodcept/development.md): how it works, building, releases, updates
+
+## Credits and licence
+
+The browser and its JavaScript engine are [Blood Browser](https://github.com/context-dot-dev/blood-browser) 0.1.12. Its original README is [BLOOD-BROWSER.md](BLOOD-BROWSER.md).
+
+bloodcept is under the [MIT licence](LICENSE). The notices of everything bundled are in `NOTICES.txt` in every release archive.
