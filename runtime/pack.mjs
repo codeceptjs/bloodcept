@@ -57,7 +57,12 @@ add('node/names.json', JSON.stringify(Object.fromEntries(builtinModules.filter(p
 // CodeceptJS and every file it can load.
 const overrides = path.join(here, 'overrides')
 const replaced = new Set(walk(path.join(overrides, 'codeceptjs')).map(f => path.relative(path.join(overrides, 'codeceptjs'), f)))
-const own = ['bin', 'lib', 'translations'].flatMap(dir => walk(path.join(codecept, dir))).map(f => path.relative(codecept, f))
+// What asks questions, sets up a project or serves an agent needs a terminal and Node; workers need threads.
+const absent = {
+  commands: ['init', 'init:agent', 'skills', 'migrate', 'shell', 'gherkin:init', 'generate:test', 'generate:pageobject', 'generate:object', 'generate:helper', 'generate:heal', 'generate:properties', 'generate:prompt', 'run-workers', 'run-multiple'],
+  files: /^(bin\/(?!codecept\.js)|lib\/command\/(init|initAgent|skills|configMigrate|interactive|generate|query|gherkin\/init|run-workers|run-multiple)\.js$)/,
+}
+const own = ['bin', 'lib', 'translations'].flatMap(dir => walk(path.join(codecept, dir))).map(f => path.relative(codecept, f)).filter(f => !absent.files.test(f))
 const instead = fs.readdirSync(path.join(overrides, 'modules')).map(name => name.replace('.js', ''))
 const heavy = new Set([...instead, 'playwright', 'playwright-core', 'puppeteer', 'puppeteer-core', 'webdriver', 'webdriverio', 'appium', 'testcafe', 'ws', '@wdio/utils', 'esbuild', 'tsx', 'ts-node', 'electron'])
 // `require` made by createRequire is not followed by the trace, so what it names is given to it.
@@ -114,6 +119,17 @@ const patch = (file, from, to) => {
   if (!text.includes(from)) throw new Error(file + ' has changed: it no longer has ' + from)
   files.set(name, Buffer.from(text.replace(from, () => to)))
 }
+patch('bin/codecept.js', "program.on('command:*', cmd => {\n", `const absent = program.commands.filter(command => ${JSON.stringify(absent.commands)}.includes(command.name()))
+program.name('bloodcept').commands = program.commands.filter(command => !absent.includes(command))
+program.on('command:*', cmd => {
+  const known = absent.find(command => [command.name(), ...command.aliases()].includes(cmd[0]))
+  if (known) {
+    error('bloodcept only runs tests and has no "' + cmd[0] + '". With Node: npx codeceptjs ' + cmd[0])
+    process.exitCode = 1
+    return
+  }
+`)
+patch('bin/codecept.js', "if (process.argv.length <= 2) {\n  program.outputHelp()\n", "if (process.argv.length <= 2) {\n  program.outputHelp()\n  process.exit()\n")
 patch('lib/element/WebElement.js', 'let ctor = helper.constructor', "if (helper._evaluateOnElement) return 'playwright'\n    let ctor = helper.constructor")
 patch('lib/helper/CDPBrowser.js', 'let endpoint = this.options.endpoint', "return 'bloodcept:'\n    let endpoint = this.options.endpoint")
 patch('lib/helper/CDPBrowser.js', "await this.cdp.send('Target.createTarget', { url: 'about:blank' })", 'await this._newTarget()')
