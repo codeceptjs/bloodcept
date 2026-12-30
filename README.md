@@ -4,6 +4,8 @@ One executable that runs existing [CodeceptJS](https://codecept.io) tests. It ne
 
 It is [Blood Browser](BLOOD-BROWSER.md), a browser written from scratch in the Blood language, with CodeceptJS 4.0.0-rc.1 packed inside. Tests, page objects, custom helpers and plugins run in the browser's own JavaScript engine.
 
+![Tests that stood on Node, npm packages and Chromium now stand on one file, bloodcept, of 43 MB.](docs/bloodcept/images/one-file.gif)
+
 **Status: experimental.** The browser inside is not Chromium, and parts of CodeceptJS and Node are missing. Read [Limitations](docs/bloodcept/limitations.md) before you rely on the results.
 
 ## Install
@@ -75,6 +77,10 @@ Scenario('greets a visitor', ({ I }) => {
 bloodcept run --steps
 ```
 
+![The steps of the test appear in the terminal, and after each one the page changes: it opens, the name is filled in, the button is clicked, the heading says Hello, Ann.](docs/bloodcept/images/first-run.gif)
+
+The picture is slowed down, the run took about 0.1 s, and its page has some CSS that is not in the example.
+
 ## What works and what does not
 
 Works: the usual commands and options of CodeceptJS, configs written for Playwright, Puppeteer or WebDriver, page objects, custom helpers, most plugins, Gherkin, TypeScript without setup, and packages from `node_modules`.
@@ -82,6 +88,8 @@ Works: the usual commands and options of CodeceptJS, configs written for Playwri
 Does not work: the interactive shell of `pause()` and everything else that reads from the terminal, `run-workers`, request mocking, downloads, most of Playwright's own API, and packages that open sockets themselves or have native code. The full list is in [Limitations](docs/bloodcept/limitations.md).
 
 On one Linux x86-64 machine the program starts in about 0.3 s, and the acceptance suite of CodeceptJS (129 tests) takes 35 to 45 s, against about 2 minutes with Node and Playwright. The program is about 43 MB.
+
+![The 129 tests of the suite as squares that fill up: bloodcept is done after 35 to 45 seconds, Node with Playwright after about 2 minutes.](docs/bloodcept/images/suite-time.gif)
 
 ## Documentation
 

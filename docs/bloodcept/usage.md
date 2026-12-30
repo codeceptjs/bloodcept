@@ -1,5 +1,7 @@
 # Usage
 
+![A project with its config, tests, page objects and helpers goes into bloodcept, one executable with CodeceptJS, a JavaScript engine and Blood Browser inside.](images/inside.svg)
+
 ## Commands
 
 `bloodcept` takes the commands and options of `codeceptjs` ([reference](https://codecept.io/commands)):
@@ -25,6 +27,8 @@ A project always gets the CodeceptJS inside the program, whatever version is in 
 ## Browser helpers
 
 These helper names all mean the browser inside: `Playwright`, `Puppeteer`, `WebDriver`, `Obscura`, `Lightpanda`, `Moli` and `Kitesurf`. No driver package, browser or server is needed, and `browser: 'firefox'` changes nothing. `CDPBrowser` and `Appium` do not work.
+
+![The helper names Playwright, Puppeteer and WebDriver in a config all lead to Blood Browser.](images/helpers.svg)
 
 These options are used:
 
