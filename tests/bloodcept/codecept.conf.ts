@@ -6,6 +6,12 @@ export const config: CodeceptJS.MainConfig = {
     Heading: { require: './heading_helper.js' },
     FileSystem: {},
   },
-  include: { form: './pages/form.js' },
+  include: {
+    form: './pages/form.js',
+    first: './pages/first.ts',
+    second: './pages/second.ts',
+    placed: './pages/placed.ts',
+    aliased: './pages/aliased.ts',
+  },
   name: 'bloodcept-smoke',
 }

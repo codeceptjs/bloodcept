@@ -4,6 +4,7 @@ import http from 'node:http'
 import os from 'node:os'
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
+import { visits } from './pages/shared.js'
 
 type Person = { name: string; age?: number }
 enum Mode {
@@ -35,4 +36,15 @@ Scenario('requests with the http module', async () => {
   })
   assert.match(await get(process.env.SMOKE_URL + '/'), /^200[^]*<h1>Hello<\/h1>/)
   await assert.rejects(get('http://127.0.0.1:65533/'), { code: 'ECONNREFUSED' })
+})
+
+Scenario('page objects share what they import', async ({ first, second }) => {
+  first.visit()
+  second.visit()
+  assert.deepEqual(visits, ['first', 'second'])
+})
+
+Scenario('page objects that need CodeceptJS to be loaded', async ({ placed, aliased }) => {
+  assert.equal(placed.place, process.cwd() + '/pages')
+  assert.equal(aliased.greeting, 'Hello')
 })
