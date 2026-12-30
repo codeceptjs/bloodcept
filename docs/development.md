@@ -74,7 +74,7 @@ For a wider check, compare the acceptance suite of CodeceptJS on Node and on blo
 
 ## Releases
 
-Publish a release on GitHub with a tag such as `v0.1.0`. The [Release workflow](../.github/workflows/release.yml) then builds on Linux x86-64, Linux Arm64 and macOS Arm64, runs the smoke tests with each program, and attaches three archives and `SHA256SUMS` to the release. If one system fails, nothing is attached.
+Publish a release on GitHub with a tag such as `0.1.0`. The [Release workflow](../.github/workflows/release.yml) then builds on Linux x86-64, Linux Arm64 and macOS Arm64, runs the smoke tests with each program, and attaches three archives and `SHA256SUMS` to the release. If one system fails, nothing is attached.
 
 Started by hand (Actions > Release > Run workflow), it builds and tests in the same way but attaches nothing. The archives are then on the page of the run.
 

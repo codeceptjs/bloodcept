@@ -32,8 +32,6 @@ curl -fsSL https://github.com/codeceptjs/bloodcept/releases/latest/download/bloo
 
 On another system, use its file name from the table.
 
-**There is no release yet.** Until the first one, [build the program](docs/development.md#build) or take it from the page of a finished run of the [Release workflow](https://github.com/codeceptjs/bloodcept/actions/workflows/release.yml).
-
 - Move `bloodcept` to a directory in your `PATH`, such as `/usr/local/bin`. The examples below expect it there.
 - On macOS, download with `curl` as above. The program is not notarized, so Gatekeeper stops a copy downloaded with a web browser.
 - Pages need system fonts to look right, for example the package `fonts-liberation`. Without any, one built-in font is used.

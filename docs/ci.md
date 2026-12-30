@@ -4,8 +4,6 @@ The program is the only thing to install, apart from fonts. If tests use package
 
 ![With Node and Playwright: install the packages, download a browser, run. With bloodcept: download one file, run.](images/setup.svg)
 
-The commands on this page were tried on Linux x86-64 with a program built locally, those of the workflows in the `ubuntu:24.04` image. The workflows themselves have not been run on GitHub or GitLab, because [there is no release yet](../README.md#install).
-
 For Arm64 machines, replace `linux-x64` with `linux-arm64`.
 
 ## GitHub Actions
@@ -98,10 +96,10 @@ The base image needs glibc, so Alpine does not work. If you publish the image, e
 
 ## A fixed version
 
-`releases/latest` changes with every release. For repeatable runs name one, here `v0.1.0` as an example, and check the file:
+`releases/latest` changes with every release. For repeatable runs name one, here `0.1.0` as an example, and check the file:
 
 ```sh
-base=https://github.com/codeceptjs/bloodcept/releases/download/v0.1.0
+base=https://github.com/codeceptjs/bloodcept/releases/download/0.1.0
 curl -fsSLO $base/bloodcept-linux-x64.tar.gz
 curl -fsSLO $base/SHA256SUMS
 sha256sum --check --ignore-missing SHA256SUMS

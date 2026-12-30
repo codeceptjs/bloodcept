@@ -78,7 +78,7 @@ The cache is a directory in `TMPDIR` (or `/tmp`) that is removed when the run en
 
 ## Other helpers
 
-`REST`, `JSONResponse` and `FileSystem` were tried and work as usual.
+`REST`, `JSONResponse` and `FileSystem` work as usual.
 
 ## Plugins
 

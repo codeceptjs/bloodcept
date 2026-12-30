@@ -6,7 +6,7 @@ Pages are shown by Blood Browser, not by Chromium. Many look different from Chro
 
 ## Known problem
 
-On pages of external sites, google.com for example, a step sometimes hung for 10 seconds. It happened in about one of three runs of CodeceptJS's acceptance suite on one afternoon and in none of 13 runs that evening. The cause is not known.
+On pages of external sites, google.com for example, a step can hang for 10 seconds. The cause is not known.
 
 ## Behaviour
 
@@ -29,7 +29,7 @@ On pages of external sites, google.com for example, a step sometimes hung for 10
 - `pause` and `pauseOnFail` do nothing, as `pause()` does.
 - `coverage` stops the run before the first test: `gc is not defined`.
 - `sitemap` loads but writes nothing.
-- `heal`, `analyze` and other uses of `--ai` were not tried.
+- `heal`, `analyze` and other uses of `--ai` are not tested.
 
 ## Methods of `I`
 
