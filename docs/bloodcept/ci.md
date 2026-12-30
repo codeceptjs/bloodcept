@@ -2,6 +2,8 @@
 
 The program is the only thing to install, apart from fonts. If tests use packages from npm, run `npm ci` before them.
 
+![With Node and Playwright: install the packages, download a browser, run. With bloodcept: download one file, run.](images/setup.svg)
+
 The commands on this page were tried on Linux x86-64 with a program built locally, those of the workflows in the `ubuntu:24.04` image. The workflows themselves have not been run on GitHub or GitLab, because [there is no release yet](../../README.md#install).
 
 For Arm64 machines, replace `linux-x64` with `linux-arm64`.
