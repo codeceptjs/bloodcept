@@ -511,7 +511,7 @@
   // ---------------------------------------------------------------- built-in modules
 
   const builtins = new Map()
-  const internal = { blood, sys, info, archive, timers, timerApi, toUrl, toPath, normalize, dirname, ROOT, Module, resolve, kinds, builtin }
+  const internal = { blood, sys, info, archive, timers, timerApi, toUrl, toPath, normalize, dirname, ROOT, Module, resolve, kinds, builtin, readText, extension, isEsm }
   function builtin(name) {
     if (builtins.has(name)) return builtins.get(name).exports
     const file = ROOT + '/node/' + name.replace('bloodcept:', '_').replace('/', '_') + '.js'

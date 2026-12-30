@@ -123,6 +123,10 @@ patch('lib/helper/clientscripts/cdpBrowserClient.js', 'element: els => els[0],',
 const starting = "runHelpersHook('_test', test)\n    recorder."
 if (files.get(ROOT + '/node_modules/codeceptjs/lib/listener/helpers.js').includes(starting + 'catch(')) patch('lib/listener/helpers.js', starting + 'catch(', starting + 'catchWithoutStop(')
 // Like Bun, the engine reads TypeScript itself.
+const transpile = 'export async function transpileTypeScript(mainFilePath, typescript) {'
+patch('lib/utils/typescript.js', transpile, "import { loadable } from 'bloodcept:typed'\n" + transpile + `
+  mainFilePath = path.resolve(mainFilePath)
+  if (loadable(mainFilePath)) return { tempFile: pathToFileURL(mainFilePath).href, allTempFiles: [], fileMapping: new Map() }`)
 for (const [name, content] of files) if (name.includes('/codeceptjs/lib/')) files.set(name, Buffer.from(content.toString().replaceAll('process.versions.bun', 'process.versions.bloodcept')))
 // Projects still import the loaders and call them: every entry they have is here, and turning one on changes nothing.
 const loaders = {
