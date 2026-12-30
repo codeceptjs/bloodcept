@@ -136,7 +136,7 @@ priv fn program_run(move net_io: net.Handle, move line: js.System, signals: std.
     rt.set_system(move line)
     rt.program.info = system_info()
     if !program_pack(mut rt)? {
-        std.sys.Stdio.eprintln("bloodcept: this executable has no CodeceptJS in it. Build it with runtime/build.sh, or set BLOODCEPT_PACK.")
+        std.sys.Stdio.eprintln("bloodcept: this executable has no CodeceptJS in it. Build it with build.sh, or set BLOODCEPT_PACK.")
         return 2
     }
     rt.host.o.memory_limit = 4_294_967_296

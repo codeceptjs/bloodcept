@@ -20,7 +20,7 @@ bloodcept check                        # try the config and the browser
 
 `run` exits with 0 when all tests passed and with 1 otherwise. Ctrl+C ends it with 130.
 
-Commands that ask questions, and `run-workers` and `run-multiple`, [do not work](limitations.md#commands).
+It only runs tests: the commands that set up a project, and `run-workers` and `run-multiple`, [are not in it](limitations.md#commands).
 
 A project always gets the CodeceptJS inside the program, whatever version is in its `node_modules`. Tests written for CodeceptJS 3 may need the [changes for version 4](https://codecept.io/migration-4).
 
@@ -86,7 +86,7 @@ Tried and working: `screenshot` (on by default for failed tests), `screencast`, 
 
 `screencast` saves an animated PNG (`.apng`), which web browsers can show, and with `subtitles: true` an `.srt` file. The captions that Playwright draws into its video are missing.
 
-`pause`, `pauseOnFail`, `coverage` and `sitemap` [do not work](limitations.md#plugins).
+`pause` and `pauseOnFail` do nothing. `coverage` and `sitemap` [do not work](limitations.md#plugins).
 
 ## Page objects and custom helpers
 
@@ -130,7 +130,7 @@ What a package can use of Node is described in [Limitations](limitations.md#node
 
 ## The browser alone
 
-`bloodcept browser` is the `blood-browser` command, with everything described in [its README](../../BLOOD-BROWSER.md#commands):
+`bloodcept browser` is the `blood-browser` command, with everything described in [its README](https://github.com/context-dot-dev/blood-browser/blob/v0.1.12/README.md#commands):
 
 ```sh
 bloodcept browser screenshot http://localhost:8080 -o page.png

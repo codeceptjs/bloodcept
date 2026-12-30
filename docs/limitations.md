@@ -2,7 +2,7 @@
 
 ## The browser
 
-Pages are shown by Blood Browser, not by Chromium. Many look different from Chrome in layout or detail, and audio and video are not played. Its own list is in [What works and what doesn't yet](../SUPPORT.md#not-yet). It also says that the TLS code has not been audited: do not use real secrets in tests.
+Pages are shown by Blood Browser, not by Chromium. Many look different from Chrome in layout or detail, and audio and video are not played. Its own list is in [What works and what doesn't yet](https://github.com/context-dot-dev/blood-browser/blob/v0.1.12/docs/SUPPORT.md#not-yet). It also says that the TLS code has not been audited: do not use real secrets in tests.
 
 ## Known problem
 
@@ -19,14 +19,14 @@ On pages of external sites, google.com for example, a step sometimes hung for 10
 
 ## Commands
 
-- Nothing can be typed into a run. `pause()` prints its prompt and the test goes on at once, and `shell` ends as soon as it has started.
-- `init`, `generate:test`, `generate:pageobject`, `generate:object` and `generate:helper` ask questions, so they fail. Write the files by hand.
-- `run-workers` and `run-multiple` fail. Use [`--shard`](ci.md#several-jobs) to divide tests among processes or machines.
+- bloodcept only runs tests, and nobody can type into a run. `pause()` does nothing and the test goes on.
+- `init`, `init:agent`, `skills`, `migrate`, `shell`, `gherkin:init` and all of `generate:` are not in the program, and neither is the MCP server. Use CodeceptJS on Node for them.
+- `run-workers` and `run-multiple` are not in it either. Use [`--shard`](ci.md#several-jobs) to divide tests among processes or machines.
 - `list` prints errors about `'super' keyword outside a method` between the actions, and some actions twice. The list is complete all the same.
 
 ## Plugins
 
-- `pause` and `pauseOnFail` do not stop at a failed test, for the same reason.
+- `pause` and `pauseOnFail` do nothing, as `pause()` does.
 - `coverage` stops the run before the first test: `gc is not defined`.
 - `sitemap` loads but writes nothing.
 - `heal`, `analyze` and other uses of `--ai` were not tried.

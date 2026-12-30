@@ -1,4 +1,4 @@
-// Runs the tests next to this file with a built bloodcept: node tests/bloodcept/smoke.mjs out/bloodcept
+// Runs the tests next to this file with a built bloodcept: node tests/smoke.mjs out/bloodcept
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import http from 'node:http'
