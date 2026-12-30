@@ -6,7 +6,7 @@
 
   const CALLS = {
     readText: 1, readBytes: 2, write: 3, stat: 4, list: 5, mkdir: 6, remove: 7, removeTree: 8, rename: 9, realpath: 10,
-    readlink: 11, symlink: 12, copy: 13, chmod: 14, setTimes: 15, out: 16, exec: 17, random: 18, kill: 19, sleep: 20,
+    readlink: 11, symlink: 12, copy: 13, chmod: 14, setTimes: 15, out: 16, exec: 17, random: 18, kill: 19, sleep: 20, typescript: 21,
   }
   const sys = {}
   for (const name in CALLS) sys[name] = (...args) => blood.sys(CALLS[name], ...args)
@@ -327,6 +327,28 @@
     return archive.kind(own) === 1 ? own : path
   }
 
+  // The aliases in `paths` of the nearest tsconfig.json.
+  const aliases = new Map()
+  const aliased = (spec, dir) => {
+    let find = aliases.get(dir)
+    if (find === undefined) {
+      let at = dir
+      while (at !== '/' && kindOf(at + '/tsconfig.json') !== 1) at = dirname(at)
+      find = null
+      if (at !== '/') {
+        const { parseTsconfig, createPathsMatcher } = builtin('bloodcept:tsconfig')
+        const path = at + '/tsconfig.json'
+        try { find = createPathsMatcher({ path, config: parseTsconfig(path) }) } catch {}
+      }
+      aliases.set(dir, find)
+    }
+    for (const path of (find && find(spec)) || []) {
+      const found = asPath(path)
+      if (found) return found
+    }
+    return ''
+  }
+
   const resolved = new Map()
   function resolve(spec, from, esm) {
     const name = builtinName(spec)
@@ -337,7 +359,10 @@
     let found = resolved.get(key)
     if (found) return found
     const relative = spec === '.' || spec === '..' || spec.startsWith('./') || spec.startsWith('../') || spec.startsWith('/')
-    if (relative) {
+    if (!relative && !archive.has(from) && !from.includes('/node_modules/')) found = aliased(spec, dir)
+    if (found) {
+      // An alias.
+    } else if (relative) {
       found = asPath(spec.startsWith('/') ? spec : dir + '/' + spec)
       if (found.includes('/node_modules/')) {
         const pkg = packageOf(found)
@@ -390,7 +415,14 @@
   }
   const wrap = source => '(function (exports, require, module, __filename, __dirname) {' + (source.startsWith('#!') ? '//' : '') + source + '\n})'
   const isTs = ext => ext === '.ts' || ext === '.mts' || ext === '.cts' || ext === '.tsx'
+  const NAMESPACE = /^\s*(?:export\s+)?(?:namespace|module)\s+[\w$.]+\s*\{/m
   const stripTypes = (source, path, esm) => {
+    // The engine takes types out in no time, with every line and column in its place. What has to be rewritten is left to
+    // sucrase, which keeps the lines: enums, properties made by a constructor, JSX, import in a CommonJS module.
+    if (!path.endsWith('.tsx') && (esm || !ESM_SYNTAX.test(source))) {
+      const code = sys.typescript(source, esm, false) ?? (NAMESPACE.test(source) ? sys.typescript(source, esm, true) : null)
+      if (code !== null) return code
+    }
     const { transform } = builtin('bloodcept:sucrase')
     return transform(source, { transforms: esm ? ['typescript'] : ['typescript', 'imports'], disableESTransforms: true, filePath: path }).code
   }

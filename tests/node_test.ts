@@ -5,6 +5,8 @@ import os from 'node:os'
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
 import { visits } from './pages/shared.js'
+import { greeting } from '@words/greeting'
+import { Box, Shape, Shapes, Size } from '@words/shapes'
 
 type Person = { name: string; age?: number }
 enum Mode {
@@ -36,6 +38,15 @@ Scenario('requests with the http module', async () => {
   })
   assert.match(await get(process.env.SMOKE_URL + '/'), /^200[^]*<h1>Hello<\/h1>/)
   await assert.rejects(get('http://127.0.0.1:65533/'), { code: 'ECONNREFUSED' })
+})
+
+Scenario('TypeScript that has to be rewritten, aliases and lines', () => {
+  const size: Size = 2
+  const shape: Shape = Shapes.square
+  assert.equal(greeting, 'Hello')
+  assert.deepEqual([new Box(size).size, shape.name], [2, 'square'])
+  const lines = [new Error('here')].map((error: Error) => error.stack!.match(/node_test\.ts:(\d+)/)![1])
+  assert.deepEqual(lines, ['48'])
 })
 
 Scenario('page objects share what they import', async ({ first, second }) => {

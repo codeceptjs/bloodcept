@@ -22,12 +22,13 @@ Blood Browser and CodeceptJS are not in this repository. The build downloads bot
 | `engine/pkg/app/bloodcept.blood` | the main process: reads the archive, runs the event loop, connects the test code to the front and the network |
 | `engine/pkg/app/bloodcept_system.blood` | the system calls: files, commands, output |
 | `engine/pkg/engine/js/program.blood` | what JavaScript outside of a page can ask for |
+| `engine/typescript/` | a small library in Rust that takes the types out of TypeScript with [swc](https://github.com/swc-project/swc), the code Node uses for it; linked into the engine |
 | `engine/save.sh` | brings what you changed in `out/blood-browser` back into `engine/` |
 | `runtime/fetch.sh` | downloads CodeceptJS and its packages into `out/CodeceptJS` |
 | `runtime/boot.js` | timers, module loading, globals, start of CodeceptJS |
 | `runtime/node/` | Node's built-in modules; those without a file here come from [unenv](https://github.com/unjs/unenv) |
 | `runtime/overrides/codeceptjs/` | files that replace those of CodeceptJS, mainly `BloodBrowser.js`, the browser helper behind all names |
-| `runtime/overrides/modules/` | packages that replace those of npm: `typescript`, made of sucrase |
+| `runtime/overrides/modules/` | packages that replace those of npm: `typescript`, made of sucrase, which also compiles what the library in Rust leaves: enums, constructor properties, JSX and CommonJS |
 | `runtime/pack.mjs` | bundles the libraries, collects CodeceptJS, writes the archive, the program and `NOTICES.txt` |
 | `tests/` | the smoke tests |
 
@@ -41,7 +42,7 @@ You need Docker, Node, git, and about 20 GB of memory and swap together.
 ./build.sh
 ```
 
-The script downloads Blood Browser and CodeceptJS, makes a Docker image with the Blood compiler, compiles the engine to `out/bloodcept-release` and packs CodeceptJS behind it. The result is `out/bloodcept`, a program for Linux, and `out/NOTICES.txt`.
+The script downloads Blood Browser and CodeceptJS, compiles the TypeScript library in a Rust container, makes a Docker image with the Blood compiler, compiles the engine to `out/bloodcept-release` and packs CodeceptJS behind it. The result is `out/bloodcept`, a program for Linux, and `out/NOTICES.txt`.
 
 A program built this way needs a glibc as new as that of the image, which is Ubuntu 24.04. It does not start on Debian 12, for example. The released programs are linked against glibc 2.28 by the workflow.
 

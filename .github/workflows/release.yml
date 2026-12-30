@@ -61,6 +61,8 @@ jobs:
           fi
           ./install.sh toolchain
           echo "$HOME/.blood/bin" >>"$GITHUB_PATH"
+      - name: TypeScript
+        run: engine/typescript/build.sh
       - name: Engine
         working-directory: out/blood-browser
         run: |

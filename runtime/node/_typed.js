@@ -14,7 +14,6 @@ const importsOf = file => {
   try {
     const source = readText(file)
     if (!SHIMMED.test(source) && isEsm(file, extension(file), source)) {
-      // An alias of tsconfig.json is not found by the engine, which throws.
       found = [...source.matchAll(IMPORTS)].map(match => resolve(match[2], file, true)).filter(path => /\.[mc]?ts$/.test(path) && !path.includes('/node_modules/'))
     }
   } catch {}

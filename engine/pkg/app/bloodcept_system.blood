@@ -2,7 +2,7 @@
 namespace app
 
 priv fn system_thread(calls: std.sync.Channel<js.SysCall>, answers: std.sync.Sink<js.SysValue>)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } {
     while move (try calls.recv()) is .Ok(call) {
         let js.SysCall { id, args, quiet } = move call
         let answer = system_answer(id, args)
@@ -53,12 +53,12 @@ priv fn system_kind(kind: std.sys.FileKind) -> js.SysValue {
 }
 
 priv fn system_answer(id: u32, args: Vec<js.SysValue>) -> js.SysValue
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } {
     try { system_call(id, args)? } catch { std.sys.IoError { kind, .. } => .Fail(system_code(kind)) }
 }
 
 priv fn system_call(id: u32, args: Vec<js.SysValue>) -> js.SysValue
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } fails { std.sys.IoError } {
     match id {
         1 => .Text(std.text.from_utf8_lossy(std.sys.Fs.read(system_text(args, 0))?))
         2 => .Bytes(std.sys.Fs.read(system_text(args, 0))?)
@@ -122,8 +122,18 @@ priv fn system_call(id: u32, args: Vec<js.SysValue>) -> js.SysValue
         18 => match move (try std.sys.Random.bytes(system_number(args, 0).to_u64())) { .Ok(b) => .Bytes(move b), .Err(_) => .Fail("EIO") }
         19 => match try std.sys.Process.kill(system_number(args, 0).to_u64(), system_number(args, 1).to_i32()) { .Ok(_) => .Nothing, .Err(e) => .Fail(if e.code == 3 { "ESRCH" } else { "EPERM" }) }
         20 => { std.sys.Clock.sleep(std.time.millis(system_number(args, 0).to_i64())); .Nothing }
+        21 => system_typescript(system_bytes(args, 0), system_flag(args, 1), system_flag(args, 2))
         _ => .Fail("ENOSYS")
     }
+}
+
+/// JavaScript made by engine/typescript, or `Null` when it can't. The room is for an enum or a namespace, which get longer.
+priv fn system_typescript(source: Vec<u8>, module: bool, rewrite: bool) -> js.SysValue needs { Sys } {
+    let out = Vec.zeroed_u8(source.len() * 4 + 4096)
+    let length = Sys.typescript(source, mut out, if module { 1 } else { 0 }, if rewrite { 1 } else { 0 })
+    if length < 0 { return .Null }
+    out.truncate(length.to_u64())
+    .Text(std.text.from_utf8_lossy(out))
 }
 
 /// JSON `{program, args, cwd, env, timeout, inherit}` in, `[status, signal, stdout, stderr]` out.
