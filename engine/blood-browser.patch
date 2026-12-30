@@ -91,6 +91,31 @@ index c49417f..49b9868 100644
              if args.len() > 0 && args[0] is "run" | "agent" {
                  if std.os.target() is .Windows { std.sys.Stdio.eprintln("blood-browser: run and agent are not available in the experimental Windows build. Use WSL: https://github.com/context-dot-dev/blood-browser/blob/main/docs/WINDOWS.md"); return 2 }
                  return agent_command(args)?
+diff --git a/pkg/app/package.blood b/pkg/app/package.blood
+index 1706e17..7c7f117 100644
+--- a/pkg/app/package.blood
++++ b/pkg/app/package.blood
+@@ -4,7 +4,7 @@ Package {
+     version: "0.1.1"
+     entry: "app.main"
+     // The service starts and limits its page processes with system calls `std.sys` doesn't wrap.
+-    ffi: Ffi { symbols: ["blood_windows_chain", "clock_getcpuclockid", "clock_gettime", "memfd_create", "pipe2", "splice", "sendfile", "getpagesize", "proc_pidinfo", "prctl", "setrlimit", "read", "write", "recv", "send", "shutdown", "close", "posix_spawn*", "waitpid", "kill", "getppid", "getpid", "fork", "dup2", "socket", "bind", "listen", "connect", "accept4", "getsockopt"] }
++    ffi: Ffi { symbols: ["blood_windows_chain", "clock_getcpuclockid", "clock_gettime", "memfd_create", "pipe2", "splice", "sendfile", "getpagesize", "proc_pidinfo", "prctl", "setrlimit", "read", "write", "recv", "send", "shutdown", "close", "posix_spawn*", "waitpid", "kill", "getppid", "getpid", "fork", "dup2", "socket", "bind", "listen", "connect", "accept4", "getsockopt", "bloodcept_typescript"], common: Link { libs: ["bloodcept_typescript"], lib_dirs: ["native"] }, linux: Link { libs: ["gcc_eh"] } }
+     deps: [
+         Dep { name: "webgl" }, Dep { name: "base" }, Dep { name: "dom" }, Dep { name: "css" }, Dep { name: "engine" }, Dep { name: "net" }
+         Dep { name: "netio", caps: [.Clock, .Fs, .Net, .Process, .Env, .Random, .Scheduler] }
+diff --git a/pkg/app/worker.blood b/pkg/app/worker.blood
+index e0a2e92..c96eb89 100644
+--- a/pkg/app/worker.blood
++++ b/pkg/app/worker.blood
+@@ -9,6 +9,7 @@ pub const WORKER_ARG: str = "__worker"
+ /// The few system calls the service and its workers need that `std.sys` doesn't offer on plain
+ /// descriptor numbers.
+ pub shareable extern service Sys {
++    fn typescript(source: [u8], mut out: [u8], module: i32, rewrite: i32) -> i64 = "bloodcept_typescript";
+     @target(os: "windows")
+     fn resolve_root(der: [u8]) -> i32 = "blood_windows_chain";
+     @target(os: "linux")
 diff --git a/pkg/engine/js/async.blood b/pkg/engine/js/async.blood
 index fadce5f..ab7895e 100644
 --- a/pkg/engine/js/async.blood

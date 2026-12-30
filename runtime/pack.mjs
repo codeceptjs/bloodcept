@@ -38,7 +38,9 @@ const packageOf = file => file.match(/^.*\/node_modules\/(?:@[^/]+\/)?[^/]+/)[0]
 const libraries = {
   _assert: 'assert/build/assert.js', _buffer: 'buffer/index.js', _events: 'events/events.js', _inspect: 'node-inspect-extracted/dist/inspect.js', _minimatch: 'minimatch/dist/commonjs/index.js',
   _path: 'path-browserify/index.js', _punycode: 'punycode/punycode.js', _querystring: 'querystring/index.js', _stream: 'readable-stream/lib/stream.js', _exports: 'resolve.exports/dist/index.js',
-  _string_decoder: 'string_decoder/lib/string_decoder.js', _sucrase: 'sucrase/dist/index.js', _url: 'url/url.js', _parseargs: '@pkgjs/parseargs/index.js',}
+  _string_decoder: 'string_decoder/lib/string_decoder.js', _sucrase: 'sucrase/dist/index.js', _url: 'url/url.js', _parseargs: '@pkgjs/parseargs/index.js',
+  _tsconfig: 'get-tsconfig/dist/index.mjs',
+}
 for (const name of ['cluster', 'domain', 'http2', 'inspector', 'inspector/promises', 'repl', 'trace_events', 'wasi']) libraries[name.replace('/', '_')] = 'unenv/dist/runtime/node/' + name + '.mjs'
 for (const name of ['dgram', 'dns', 'dns/promises', 'perf_hooks', 'tls', 'v8']) libraries['_unenv_' + name.replace('/', '_')] = 'unenv/dist/runtime/node/' + name + '.mjs'
 await Promise.all(Object.entries(libraries).map(async ([name, entry]) => {
@@ -196,7 +198,8 @@ for (const dir of [codecept, ...[...used].sort()]) {
   const texts = licences(dir)
   notices.push([name + ' ' + version, texts.length ? texts : ['Licence: ' + (license && license.type ? license.type : license)]])
 }
-fs.writeFileSync(options.notices, notices.map(([title, texts]) => '======== ' + title + ' ========\n\n' + texts.join('\n\n')).join('\n\n\n') + '\n')
+const typescript = fs.readFileSync(path.join(here, '../out/typescript/NOTICES.txt'), 'utf8')
+fs.writeFileSync(options.notices, notices.map(([title, texts]) => '======== ' + title + ' ========\n\n' + texts.join('\n\n')).join('\n\n\n') + '\n\n\n' + typescript)
 
 const data = []
 const index = []

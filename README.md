@@ -95,7 +95,7 @@ Works: the usual commands and options of CodeceptJS, configs written for Playwri
 
 Does not work: `pause()` and everything else that needs somebody at the terminal, the commands that set up a project, `run-workers`, request mocking, downloads, most of Playwright's own API, and packages that open sockets themselves or have native code. The full list is in [Limitations](docs/limitations.md).
 
-On one Linux x86-64 machine the program starts in about 0.3 s, and the acceptance suite of CodeceptJS (129 tests) takes 35 to 45 s, against about 2 minutes with Node and Playwright. The program is about 43 MB.
+On one Linux x86-64 machine the program starts in about 0.3 s, and the acceptance suite of CodeceptJS (129 tests) takes 35 to 45 s, against about 2 minutes with Node and Playwright. The program is about 46 MB.
 
 ![The 129 tests of the suite as squares that fill up: bloodcept is done after 35 to 45 seconds, Node with Playwright after about 2 minutes.](docs/images/suite-time.gif)
 

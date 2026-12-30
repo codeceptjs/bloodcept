@@ -46,7 +46,7 @@ A method that is missing fails with `I.mockRoute is not a function`.
 
 ## TypeScript
 
-Not working: `namespace`, decorators, and `paths` of `tsconfig.json`. A `namespace` is dropped silently, and its name is not defined when the test runs.
+Decorators do not work. In a file with a `namespace`, lines in stack traces can differ from those of the source. A chain of more than 192 files that import one another fails with `Module graph limit`, in JavaScript too; the number of files is not limited in this way.
 
 ## Node
 

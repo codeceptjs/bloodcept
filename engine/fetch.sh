@@ -21,5 +21,6 @@ git -C "$dir" fetch -q --depth 1 "$url" "$commit"
 git -C "$dir" -c advice.detachedHead=false checkout -q FETCH_HEAD
 git -C "$dir" apply "$here/blood-browser.patch"
 cp -R "$here/pkg" "$dir"
+echo /pkg/app/native/ >>"$dir/.git/info/exclude" # from engine/typescript/build.sh
 git -C "$dir" add -A
 echo "$version" >"$dir/.git/bloodcept"
