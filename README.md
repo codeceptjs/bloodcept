@@ -7,7 +7,7 @@
 
 One executable that runs existing [CodeceptJS](https://codecept.io) tests. It needs no Node, downloads no browser, and CodeceptJS does not have to be installed.
 
-It is [Blood Browser](https://github.com/context-dot-dev/blood-browser), a browser written from scratch in the Blood language, with CodeceptJS 4.0.0-rc.1 packed inside. Tests, page objects, custom helpers and plugins run in the browser's own JavaScript engine.
+It is [Blood Browser](https://github.com/context-dot-dev/blood-browser), a browser written from scratch in the Blood language, with CodeceptJS 4.3 inside. Tests, page objects, custom helpers and plugins run in the browser's own JavaScript engine.
 
 ![Tests that stood on Node, npm packages and Chromium now stand on one file, bloodcept, of 43 MB.](docs/images/one-file.gif)
 
