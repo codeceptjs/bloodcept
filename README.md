@@ -1,4 +1,9 @@
-# bloodcept
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/bloodcept/logo/logo-dark.svg">
+    <img alt="bloodcept" src="docs/bloodcept/logo/logo-light.svg" height="72">
+  </picture>
+</h1>
 
 One executable that runs existing [CodeceptJS](https://codecept.io) tests. It needs no Node, downloads no browser, and CodeceptJS does not have to be installed.
 
