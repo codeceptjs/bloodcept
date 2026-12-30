@@ -72,7 +72,9 @@ These options are ignored with a message at the start of the run: `video`, `trac
 
 ### HTTP cache
 
-All tests of a run share one HTTP cache, so a script or an image that the server allows to be cached is requested once per run. In Playwright every test starts with an empty cache. To load everything again in each test, set `httpCache: false` in the config of the helper.
+All tests of a run share one HTTP cache, so a script or an image that the server allows to be cached is downloaded once per run. When the server wants to be asked each time (`max-age=0` or `no-cache` with an `ETag`), later tests ask, and it answers without sending the file again. In Playwright every test starts with an empty cache. To load everything again in each test, set `httpCache: false` in the config of the helper.
+
+What was requested with a cookie is shared only when it is a script, a style sheet or a font, so that a test never sees pages, data or pictures of the user of another test. `Cache-Control: private`, `Vary: Cookie` and `Set-Cookie` in the response prevent that too.
 
 The cache is a directory in `TMPDIR` (or `/tmp`) that is removed when the run ends.
 

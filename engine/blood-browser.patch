@@ -384,3 +384,61 @@ index bc6e176..94d13cd 100644
  /// Requests whose answer the page may be waiting for. Open sockets and font lists aren't.
  priv fn answers_due(h: Host) -> bool {
      if h.active == 0 { return false }
+diff --git a/pkg/netio/cache.blood b/pkg/netio/cache.blood
+index 420136d..34229fb 100644
+--- a/pkg/netio/cache.blood
++++ b/pkg/netio/cache.blood
+@@ -159,8 +159,12 @@ priv fn Cache.save(mut cache: Cache, move k: CacheKeep, write: bool) needs { std
+     cache.entries.push(move k)
+ }
+ 
+-priv fn disk_ok(io: Io, h: Vec<Header>) -> bool {
+-    !io.config.insecure && io.config.allow_private && !has_header(h, "authorization") && !has_header(h, "cookie")
++/// Scripts, style sheets and fonts are the same whoever is signed in, unless the server says otherwise with
++/// `Vary: Cookie` or `private`. Everything else that was asked for with a cookie may belong to one user.
++priv fn for_anyone(dest: Dest) -> bool { dest is .Script | .Style | .Font }
++
++priv fn disk_ok(io: Io, h: Vec<Header>, dest: Dest) -> bool {
++    !io.config.insecure && io.config.allow_private && !has_header(h, "authorization") && (for_anyone(dest) || !has_header(h, "cookie"))
+ }
+ 
+ priv fn cache_redirect(status:u16,headers:Vec<Header>) -> bool {
+@@ -215,7 +219,7 @@ pub fn Io.cache_try(mut io: Io, j: u32) -> bool needs { std.sys.Fs, std.sys.Net,
+                 break
+             }
+         }
+-        if item is .None && !io.cache.dir.is_empty() && disk_ok(io, sent) {
++        if item is .None && !io.cache.dir.is_empty() && disk_ok(io, sent, io.jobs[ji].req.dest) {
+             let disk = cache_load(io.cache.dir, url, std.num.min(io.cache.limit, io.config.max_body))
+             if disk is .Some(d) && d.meta.partition == partition && matches_vary(d.meta, sent) { item = move disk }
+         }
+@@ -364,11 +368,14 @@ pub fn Io.cache_begin(mut io: Io, ji: u64, status: u16, reason: str, headers: Ve
+     let until = lifetime(headers,status,io.unix)
+     if until <= io.unix && cache_seconds(net.lower(cc),"max-age").is_none() && !has_header(headers, "expires") && !has_header(headers, "etag") && !has_header(headers, "last-modified") { return }
+     let sent = std.mem.take(mut io.jobs[ji].sent)
+-    let disk = disk_ok(io, sent) && !header_has(cc, "private") && !has_header(headers, "set-cookie")
++    let dest = io.jobs[ji].req.dest
++    let by_cookie = !for_anyone(dest) || header_has(names, "cookie")
++    let disk = disk_ok(io, sent, dest) && !(by_cookie && has_header(sent, "cookie")) && !header_has(cc, "private") && !has_header(headers, "set-cookie")
+     let vary: Vec<Header> = []
+     let absent: Vec<str> = []
+     let range_key = if status == 206 { ",range" } else { "" }
+-    for key in "$names,cookie,authorization$range_key".split(",") {
++    let cookie_key = if by_cookie { ",cookie" } else { "" }
++    for key in "$names$cookie_key,authorization$range_key".split(",") {
+         let name = key.trim()
+         if name.is_empty() { continue }
+         if vary.len() > 64 || name == "priority" { return }
+diff --git a/pkg/netio/cache_fetch_tests.blood b/pkg/netio/cache_fetch_tests.blood
+index 4b7d74c..d6d16d4 100644
+--- a/pkg/netio/cache_fetch_tests.blood
++++ b/pkg/netio/cache_fetch_tests.blood
+@@ -83,3 +83,8 @@ test "a response that arrives already stale can satisfy a later max-stale" {
+     assert m.until==990 && cache_reusable(m,req,.Default,1002)
+     assert !cache_reusable(m,req,.Default,1011)
+ }
++
++test "only scripts, style sheets and fonts are kept without regard to cookies" {
++    assert for_anyone(.Script) && for_anyone(.Style) && for_anyone(.Font)
++    assert !for_anyone(.Document) && !for_anyone(.Frame) && !for_anyone(.Fetch) && !for_anyone(.Xhr) && !for_anyone(.Image) && !for_anyone(.Other)
++}

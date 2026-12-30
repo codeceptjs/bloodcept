@@ -7,7 +7,18 @@ import { spawn } from 'node:child_process'
 
 const program = path.resolve(process.argv[2])
 const here = import.meta.dirname
+// What the shared cache asks for: a script that has to be validated, and an answer that depends on the cookie.
+const asked = { '/cached.js': [], '/visitor.json': [] }
+let visits = 0
 const server = http.createServer((request, response) => {
+  const { cookie, 'if-none-match': tag } = request.headers
+  asked[request.url]?.push({ cookie, tag })
+  if (request.url === '/cached.js') {
+    const headers = { 'content-type': 'text/javascript', 'cache-control': 'public,max-age=0,must-revalidate', etag: '"one"' }
+    return tag === '"one"' ? response.writeHead(304, headers).end() : response.writeHead(200, headers).end("document.querySelector('h1').textContent = 'Script ran'")
+  }
+  if (request.url === '/visitor.json') return response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'max-age=600' }).end(JSON.stringify(cookie))
+  if (request.url === '/cached.html') response.setHeader('set-cookie', 'visit=' + ++visits + '; Path=/')
   const file = path.join(here, 'www', request.url === '/' ? 'index.html' : path.basename(request.url))
   if (!fs.existsSync(file)) return response.writeHead(404).end()
   response.writeHead(200, { 'content-type': 'text/html' }).end(fs.readFileSync(file))
@@ -26,7 +37,9 @@ fs.rmSync(path.join(here, 'output'), { recursive: true, force: true })
 fs.mkdirSync(path.join(here, 'output'))
 const good = await run('--grep', '@fails', '--invert')
 assert.equal(good.code, 0)
-assert.match(good.output, /OK\s+\| 12 passed/)
+assert.match(good.output, /OK\s+\| 14 passed/)
+assert.deepEqual(asked['/cached.js'], [{ cookie: 'visit=1', tag: undefined }, { cookie: 'visit=2', tag: '"one"' }])
+assert.deepEqual(asked['/visitor.json'], [{ cookie: 'visit=1', tag: undefined }, { cookie: 'visit=2', tag: undefined }])
 const bad = await run('--grep', '@fails')
 assert.equal(bad.code, 1)
 assert.match(bad.output, /expected element h1 to include "Goodbye"/)

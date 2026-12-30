@@ -1,0 +1,7 @@
+<!doctype html>
+<h1>Script did not run</h1>
+<output></output>
+<script src="/cached.js"></script>
+<script>
+  fetch('/visitor.json').then(answer => answer.json()).then(text => (document.querySelector('output').textContent = text))
+</script>

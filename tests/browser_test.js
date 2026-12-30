@@ -70,6 +70,14 @@ Scenario('pause goes on without a terminal', ({ I }) => {
   I.see('Hello', 'h1')
 })
 
+for (const visit of [1, 2]) {
+  Scenario('scripts are shared with other tests, answers for a user are not: visit ' + visit, ({ I }) => {
+    I.amOnPage('/cached.html')
+    I.see('Script ran', 'h1')
+    I.waitForText('visit=' + visit, 5, 'output')
+  })
+}
+
 Scenario('this one fails @fails', ({ I }) => {
   I.amOnPage('/')
   I.see('Goodbye', 'h1')
