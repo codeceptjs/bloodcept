@@ -10,6 +10,8 @@ It is [Blood Browser](BLOOD-BROWSER.md), a browser written from scratch in the B
 
 ## Install
 
+![With Node and Playwright: install the packages, download a browser, run. With bloodcept: download one file, run.](docs/bloodcept/images/setup.svg)
+
 | System | File |
 | --- | --- |
 | Linux x86-64 with AVX2 | `bloodcept-linux-x64.tar.gz` |
@@ -85,11 +87,23 @@ The picture is slowed down, the run took about 0.1 s, and its page has some CSS 
 
 Works: the usual commands and options of CodeceptJS, configs written for Playwright, Puppeteer or WebDriver, page objects, custom helpers, most plugins, Gherkin, TypeScript without setup, and packages from `node_modules`.
 
+![The helper names Playwright, Puppeteer and WebDriver in a config all lead to Blood Browser.](docs/bloodcept/images/helpers.svg)
+
 Does not work: the interactive shell of `pause()` and everything else that reads from the terminal, `run-workers`, request mocking, downloads, most of Playwright's own API, and packages that open sockets themselves or have native code. The full list is in [Limitations](docs/bloodcept/limitations.md).
 
 On one Linux x86-64 machine the program starts in about 0.3 s, and the acceptance suite of CodeceptJS (129 tests) takes 35 to 45 s, against about 2 minutes with Node and Playwright. The program is about 43 MB.
 
 ![The 129 tests of the suite as squares that fill up: bloodcept is done after 35 to 45 seconds, Node with Playwright after about 2 minutes.](docs/bloodcept/images/suite-time.gif)
+
+## How it works
+
+The project stays as it is. CodeceptJS, a JavaScript engine and the browser are inside the program.
+
+![A project with its config, tests, page objects and helpers goes into bloodcept, one executable with CodeceptJS, a JavaScript engine and Blood Browser inside.](docs/bloodcept/images/inside.svg)
+
+The tests run in the main process and every page in a process of its own. [Development](docs/bloodcept/development.md#how-it-works) has the details.
+
+![The main process has the test code and the DevTools front, which exchange messages in memory. Each page is a process of its own, connected by a socket pair.](docs/bloodcept-architecture.svg)
 
 ## Documentation
 
