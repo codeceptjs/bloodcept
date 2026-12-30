@@ -1,5 +1,0 @@
-/// Unicode normalization, case and identifier properties.
-Package {
-    name: "unorm"
-    caps: []
-}

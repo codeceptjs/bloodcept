@@ -1,0 +1,361 @@
+diff --git a/pkg/app/cdp_cycle.blood b/pkg/app/cdp_cycle.blood
+index 7ff30d7..8237969 100644
+--- a/pkg/app/cdp_cycle.blood
++++ b/pkg/app/cdp_cycle.blood
+@@ -250,6 +250,7 @@ priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, m
+     set_network(mut job, config)
+     let settings = net_config(job) ?? return 0
+     settings.allow_origins = config.allow_origins.clone()
++    settings.cache_dir = config.cache_dir.clone()
+ 
+     let cmds = std.sync.Channel.unbounded<net.Cmd>()
+     let events = std.sync.Channel.unbounded<net.Event>()
+diff --git a/pkg/app/cdp_front.blood b/pkg/app/cdp_front.blood
+index 53b517e..b120ff0 100644
+--- a/pkg/app/cdp_front.blood
++++ b/pkg/app/cdp_front.blood
+@@ -17,6 +17,8 @@ priv struct Peer {
+     tag: u64 = 0
+     ws: bool = false
+     pipe: bool = false
++    /// The test program in this very process: it takes what's in `tx` itself.
++    local: bool = false
+     rx: std.bytes.Bytes
+     tx: std.bytes.Bytes
+     sent: u64 = 0
+@@ -153,6 +155,8 @@ priv struct CdpPageConfig {
+     allow_origins: Vec<str> = []
+     /// Trusted local operator setting, parsed only by `serve --cdp`; never from DevTools.
+     memory_limit: u64 = js.PAGE_LIMIT
++    /// Where the pages of one test run share what the network may keep.
++    cache_dir: str = ""
+ }
+ 
+ priv struct Front {
+@@ -288,6 +292,7 @@ priv fn put(fd: i32, bytes: [u8], pipe: bool) -> i64 needs { Sys } {
+ }
+ 
+ priv fn flush_peer(mut f: Front, i: u64) needs { std.sys.Poll, Sys } {
++    if f.peers[i].local { return }
+     let fd = f.peers[i].out
+     let all = f.peers[i].tx.len()
+     while f.peers[i].sent < all {
+diff --git a/pkg/app/cdp_nav.blood b/pkg/app/cdp_nav.blood
+index f4308e2..54994ca 100644
+--- a/pkg/app/cdp_nav.blood
++++ b/pkg/app/cdp_nav.blood
+@@ -390,7 +390,7 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
+             c.lifecycle(f, "networkAlmostIdle")
+         }
+         if c.frames[i].seen.dom && !c.frames[i].seen.idle && c.nav.is_none() && p.host.active == 0
+-            && std.perf.now_ns() >= p.host.quiet_since + IDLE_AFTER {
++            && std.perf.now_ns() >= idle_at(p, c.frames[i].seen.load) {
+             c.frames[i].seen.idle = true
+             c.lifecycle(f, "networkIdle")
+         }
+@@ -408,6 +408,15 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
+ }
+ 
+ priv const IDLE_AFTER: u64 = 500_000_000
++/// Two frames, in which styles, pictures and fonts that a script brought in are asked for.
++priv const IDLE_SOON: u64 = 34_000_000
++
++/// When the network counts as idle: half a second after the last request, as in Chrome, but soon after it
++/// when the document has loaded and nothing is left that could start another.
++priv fn idle_at(p: web.Page, loaded: bool) -> u64 {
++    let end = p.host.quiet_since + IDLE_AFTER
++    if loaded && p.host.nothing_before(end) { p.host.quiet_since + IDLE_SOON } else { end }
++}
+ 
+ /// When the loop must look again though nothing happens.
+ priv fn next_look(c: Cdp, p: web.Page) -> u64 {
+@@ -423,7 +432,7 @@ priv fn next_look(c: Cdp, p: web.Page) -> u64 {
+     for f in c.frames {
+         if !f.live || f.worker != 0 || !f.seen.dom { continue }
+         if !f.seen.almost { far = std.num.min(far, std.num.max(now + 1_000_000, p.host.quiet_two_since + IDLE_AFTER)) }
+-        if !f.seen.idle && p.host.active == 0 { far = std.num.min(far, std.num.max(now + 1_000_000, p.host.quiet_since + IDLE_AFTER)) }
++        if !f.seen.idle && p.host.active == 0 { far = std.num.min(far, std.num.max(now + 1_000_000, idle_at(p, f.seen.load))) }
+     }
+     far
+ }
+diff --git a/pkg/app/main.blood b/pkg/app/main.blood
+index c49417f..49b9868 100644
+--- a/pkg/app/main.blood
++++ b/pkg/app/main.blood
+@@ -28,6 +28,8 @@ pub fn main() -> u8 {
+             return 1
+         }
+         try {
++            if is_program(args) { return program_main(args)? }
++            if args.len() > 0 && args[0] == "browser" { let _ = try args.remove(0) }
+             if args.len() > 0 && args[0] is "run" | "agent" {
+                 if std.os.target() is .Windows { std.sys.Stdio.eprintln("blood-browser: run and agent are not available in the experimental Windows build. Use WSL: https://github.com/context-dot-dev/blood-browser/blob/main/docs/WINDOWS.md"); return 2 }
+                 return agent_command(args)?
+diff --git a/pkg/engine/js/async.blood b/pkg/engine/js/async.blood
+index fadce5f..ab7895e 100644
+--- a/pkg/engine/js/async.blood
++++ b/pkg/engine/js/async.blood
+@@ -23,7 +23,8 @@ priv fn start_async(mut rt: Runtime) -> Value {
+ priv fn await_input(mut rt: Runtime, g: Value, x: Value) fails { Throw } {
+     if !x.is_object() {
+         let cause = rt.host.cause
+-        enqueue_reaction(mut rt, g, UNDEFINED, x, false, cause)
++        let context = rt.program.context
++        enqueue_reaction(mut rt, g, UNDEFINED, x, false, cause, context)
+         return
+     }
+     // PromiseResolve can run a then getter before the temporary wrapper
+diff --git a/pkg/engine/js/heap.blood b/pkg/engine/js/heap.blood
+index 42e1ab4..b9218ed 100644
+--- a/pkg/engine/js/heap.blood
++++ b/pkg/engine/js/heap.blood
+@@ -694,6 +694,7 @@ priv fn mark_roots(mut rt: Runtime) {
+     for i in 0..rt.realms.len() { rt.mark(rt.realms[i].lexical) }
+     for i in 0..rt.symbol_registry.len() { rt.mark(rt.symbol_registry[i]) }
+     for i in 0..rt.unhandled.len() { rt.mark(rt.unhandled[i]) }
++    rt.mark(rt.program.context)
+     let top = rt.top.to_u64()
+     for i in 0..std.num.min(top, rt.stack.len()) { rt.mark(rt.stack[i]) }
+     // What is above is left over; wipe it, or it could name a cell that is freed now and marked later.
+@@ -711,6 +712,7 @@ priv fn mark_roots(mut rt: Runtime) {
+         rt.mark(j.b)
+         rt.mark(j.c)
+         rt.mark(j.d)
++        rt.mark(j.context)
+     }
+     for i in 0..rt.handlers.len() { rt.mark(rt.handlers[i].env) }
+     for i in 0..rt.frames.len() { rt.mark(rt.frames[i].new_target) }
+diff --git a/pkg/engine/js/module.blood b/pkg/engine/js/module.blood
+index e04d4ac..27f0a07 100644
+--- a/pkg/engine/js/module.blood
++++ b/pkg/engine/js/module.blood
+@@ -88,7 +88,15 @@ pub fn Runtime.run_module_program(mut rt: Runtime, move tree: js.ast.Program, ur
+     evaluate_graph(mut rt, id)?
+ }
+ 
+-priv fn resolve_import(rt:Runtime, unit:u32, name:str) -> Option<str> {
++priv fn resolve_import(mut rt:Runtime, unit:u32, name:str) -> Option<str> fails { Throw } {
++    if rt.program.hook.is_object() {
++        let from = if rt.units[unit].referrer is .Some(r) { r.clone() } else { rt.units[unit].name.clone() }
++        let f = rt.program.hook
++        let a = rt.str(from)
++        let b = rt.str(name)
++        let v = rt.call(f, UNDEFINED, [Value.int(0), a, b])?
++        return .Some(rt.to_utf8(v))
++    }
+     if rt.units[unit].referrer is .Some(from) { return resolve_url(rt,from,name) }
+     resolve_url(rt,rt.units[unit].name,name)
+ }
+@@ -108,6 +116,12 @@ priv fn resolve_url(rt: Runtime, from: str, name: str) -> Option<str> {
+ 
+ priv fn module_source(mut rt: Runtime, url: str, json: bool) -> str fails { Throw } {
+     if rt.modules.sources.get_view(url) is .Some(src) { return base.own(src) }
++    if rt.program.hook.is_object() {
++        let f = rt.program.hook
++        let a = rt.str(url)
++        let v = rt.call(f, UNDEFINED, [Value.int(1), a, Value.bool(json)])?
++        return rt.to_utf8(v)
++    }
+     if rt.module_loader is .Some(hook) {
+         let load = hook.load
+         if load(mut rt.host, url, json) is .Some(src) { return src.clone() }
+@@ -208,7 +222,7 @@ priv fn fetch_graph(mut rt: Runtime, url: str, json: bool, entry: Option<view st
+             rt.modules.entries[id].deps.push(dep)
+             continue
+         }
+-        let .Some(child) = resolve_import(rt, unit, name) else { fail rt.type_error("Cannot resolve $name") }
++        let .Some(child) = resolve_import(mut rt, unit, name)? else { fail rt.type_error("Cannot resolve $name") }
+         let attrs = rt.units[unit].tree.list(req.attributes)
+         if attrs.len() == 2 && rt.units[unit].tree.str(attrs[0]).eq("type") {
+             let kind = rt.units[unit].tree.str(attrs[1])
+@@ -475,7 +489,8 @@ priv fn module_dispatch(mut rt: Runtime, id: u32, base: u32, argc: u32) -> bool
+     } else if id == 5 {
+         let arg = rt.arg(a, 0)
+         let name = rt.to_text(arg) catch { Throw { v } => { return rt.threw(v) } }
+-        let .Some(url) = resolve_import(rt, obj.ix(), name) else {
++        let found = resolve_import(mut rt, obj.ix(), name) catch { Throw { v } => { return rt.threw(v) } }
++        let .Some(url) = found else {
+             let error = rt.type_error("Cannot resolve $name")
+             return rt.threw(error.v)
+         }
+@@ -608,7 +623,7 @@ priv fn schedule_import(mut rt: Runtime, unit: u32, x: Value, options: Value, ph
+         return
+     }
+     let referrer = rt.modules.referrers.get(unit) ?? unit
+-    let .Some(url) = resolve_import(rt, referrer, name) else { fail rt.type_error("Failed to resolve module specifier '$name'") }
++    let .Some(url) = resolve_import(mut rt, referrer, name)? else { fail rt.type_error("Failed to resolve module specifier '$name'") }
+     if rt.modules.dispatcher == NIL {
+         let m = rt.add_mod(NativeMod { f: module_dispatch })
+         rt.modules.dispatcher = m
+diff --git a/pkg/engine/js/promise.blood b/pkg/engine/js/promise.blood
+index d322548..4abc981 100644
+--- a/pkg/engine/js/promise.blood
++++ b/pkg/engine/js/promise.blood
+@@ -38,7 +38,7 @@ priv fn resolve_value(mut rt: Runtime, p: Value, value: Value) {
+         }
+         if rt.is_callable(then) {
+             let realm = if rt.worlds { web.home_or(rt, p, rt.realm) } else { rt.realm }
+-            rt.jobs.push(Job { cause: rt.host.cause, kind: JOB_ASSIMILATE, a: p, b: value, c: then, d: UNDEFINED, realm })
++            rt.jobs.push(Job { cause: rt.host.cause, kind: JOB_ASSIMILATE, a: p, b: value, c: then, d: UNDEFINED, realm, context: rt.program.context })
+             return
+         }
+     }
+@@ -71,16 +71,17 @@ priv fn settle(mut rt: Runtime, p: Value, v: Value, rejected: bool) {
+                 cause.response = rt.list_get(at, 6).bits | (rt.list_get(at, 7).bits << 32)
+             }
+         }
+-        enqueue_reaction(mut rt, child, handler, v, rejected, cause)
++        let context = if rt.list_cap(at) == 5 { rt.list_get(at, 4) } else { UNDEFINED }
++        enqueue_reaction(mut rt, child, handler, v, rejected, cause, context)
+         r = rt.list_get(at, 3)
+     }
+     rt.set_hidden(p, 2, UNDEFINED)
+     rt.set_hidden(p, 3, UNDEFINED)
+ }
+ 
+-priv fn enqueue_reaction(mut rt: Runtime, child: Value, f: Value, x: Value, rejected: bool, cause: web.Cause) {
++priv fn enqueue_reaction(mut rt: Runtime, child: Value, f: Value, x: Value, rejected: bool, cause: web.Cause, context: Value) {
+     let realm = if rt.worlds { web.home_or(rt, child, rt.realm) } else { rt.realm }
+-    rt.jobs.push(Job { cause, kind: JOB_THEN, a: child, b: f, c: x, d: Value.bool(rejected), realm })
++    rt.jobs.push(Job { cause, kind: JOB_THEN, a: child, b: f, c: x, d: Value.bool(rejected), realm, context })
+ }
+ 
+ /// Mark a promise handled without consulting user-visible `then` or global bindings.
+@@ -116,7 +117,8 @@ priv fn react(mut rt: Runtime, p: Value, ok: Value, err: Value, child: Value) {
+     if state != 0 {
+         let x = rt.hidden(p, 1)
+         let cause = rt.host.cause
+-        enqueue_reaction(mut rt, child, if state == 1 { ok } else { err }, x, state == 2, cause)
++        let context = rt.program.context
++        enqueue_reaction(mut rt, child, if state == 1 { ok } else { err }, x, state == 2, cause, context)
+     } else {
+         let cause = rt.host.cause
+         let track = rt.host.observe && (cause.action != 0 || cause.response != 0)
+@@ -127,6 +129,8 @@ priv fn react(mut rt: Runtime, p: Value, ok: Value, err: Value, child: Value) {
+             rt.list_set(r, 6, Value.raw(cause.response & 0xFFFF_FFFF))
+             rt.list_set(r, 7, Value.raw(cause.response >> 32))
+         }
++        // A list of four has room for a fifth.
++        if !track { rt.list_set(r, 4, rt.program.context) }
+         rt.list_set(r, 0, child)
+         rt.list_set(r, 1, ok)
+         rt.list_set(r, 2, err)
+@@ -138,7 +142,7 @@ priv fn react(mut rt: Runtime, p: Value, ok: Value, err: Value, child: Value) {
+ }
+ 
+ pub fn Runtime.enqueue(mut rt: Runtime, f: Value) {
+-    rt.jobs.push(Job { cause: rt.host.cause, kind: JOB_CALL, a: f, b: UNDEFINED, c: UNDEFINED, d: UNDEFINED, realm: rt.realm })
++    rt.jobs.push(Job { cause: rt.host.cause, kind: JOB_CALL, a: f, b: UNDEFINED, c: UNDEFINED, d: UNDEFINED, realm: rt.realm, context: rt.program.context })
+ }
+ 
+ pub fn Runtime.run_jobs(mut rt: Runtime) fails { Throw } {
+@@ -158,7 +162,10 @@ pub fn Runtime.run_jobs(mut rt: Runtime) fails { Throw } {
+         // `jobs[i]` keeps the values of `j` while it runs.
+         let previous = rt.host.cause
+         rt.host.cause = rt.host.live_cause(j.cause)
++        let context = rt.program.context
++        rt.program.context = j.context
+         let result = try run_job(mut rt, j)
++        rt.program.context = context
+         rt.host.cause = previous
+         rt.realm = old
+         rt.jobs[i] = Job { kind: 0, a: UNDEFINED, b: UNDEFINED, c: UNDEFINED, d: UNDEFINED, realm: 0 }
+diff --git a/pkg/engine/js/realm.blood b/pkg/engine/js/realm.blood
+index 5064777..d09d71f 100644
+--- a/pkg/engine/js/realm.blood
++++ b/pkg/engine/js/realm.blood
+@@ -7,8 +7,9 @@ pub fn Runtime.new() -> Runtime fails { std.sys.IoError } {
+ }
+ 
+ pub fn Runtime.close(move rt: Runtime) {
+-    let Runtime { host, peer_heaps, .. } = move rt
++    let Runtime { host, peer_heaps, system, .. } = move rt
+     peer_heaps.drain_with { move peer => peer.close() }
++    if move system is .Some(line) { line.close() }
+     host.close()
+ }
+ 
+diff --git a/pkg/engine/js/runtime.blood b/pkg/engine/js/runtime.blood
+index aa8c9bd..047f6b5 100644
+--- a/pkg/engine/js/runtime.blood
++++ b/pkg/engine/js/runtime.blood
+@@ -122,7 +122,7 @@ pub struct Def {
+ 
+ /// Something to do when the script that is running has finished.
+ @derive(Copy)
+-pub struct Job { pub cause: web.Cause = web.Cause {}, pub kind: u8, pub a: Value, pub b: Value, pub c: Value, pub d: Value, pub realm: u32 }
++pub struct Job { pub cause: web.Cause = web.Cause {}, pub kind: u8, pub a: Value, pub b: Value, pub c: Value, pub d: Value, pub realm: u32, pub context: Value = UNDEFINED }
+ 
+ @derive(Copy)
+ pub struct Frame {
+@@ -185,6 +185,8 @@ pub linear struct Runtime {
+     pub sync_hook: Option<web.SyncHook> = .None
+     pub module_loader: Option<ModuleLoader> = .None
+     priv modules: ModuleMap = ModuleMap {}
++    pub program: Program = Program {}
++    pub system: Option<System> = .None
+     pub scope_infos: Vec<ScopeInfo>
+     /// Counts changes that inline caches on prototype chains must notice: see `shape.blood`.
+     pub epoch: u32
+diff --git a/pkg/engine/web/fetch_api.blood b/pkg/engine/web/fetch_api.blood
+index 945c7fb..6da27e5 100644
+--- a/pkg/engine/web/fetch_api.blood
++++ b/pkg/engine/web/fetch_api.blood
+@@ -63,6 +63,11 @@ priv fn request_method(mut rt: js.Runtime, method: str) -> str fails { js.Throw
+     if upper is "DELETE" | "GET" | "HEAD" | "OPTIONS" | "POST" | "PUT" { return upper }
+     base.own(method)
+ }
++/// What a page may not set or read a program outside of any page may.
++priv fn header_guard(rt: js.Runtime, guard: str) -> str {
++    if rt.system.is_some() { return "" }
++    base.own(guard)
++}
+ priv fn copy_headers(mut rt: js.Runtime, v: js.Value, guard: str) -> js.Value {
+     let h = value_handle(rt,v)
+     let list: Vec<net.Header> = []
+@@ -131,7 +136,7 @@ pub fn Request_new(mut rt: js.Runtime, input: RequestInfo, init: RequestInit) ->
+     if r.mode is .Navigate { fail rt.type_error("Cannot construct a Request with a RequestInit whose mode member is set as 'navigate'.") }
+     if r.cache is .OnlyIfCached && !(r.mode is .SameOrigin) { fail rt.type_error("only-if-cached requires same-origin") }
+     if r.mode is .NoCors && !(r.method is "GET" | "HEAD" | "POST") { fail rt.type_error("Invalid no-cors method") }
+-    let guard = if r.mode is .NoCors { "request-no-cors" } else { "request" }
++    let guard = header_guard(rt,if r.mode is .NoCors { "request-no-cors" } else { "request" })
+     if init.headers.is_some() || !r.headers.is_object() {
+         let h = make_headers(mut rt,init.headers,guard)?
+         r.headers = wrap_headers(mut rt,h)
+@@ -178,7 +183,8 @@ pub fn Request_clone(mut rt: js.Runtime, this: Handle) -> Handle fails { js.Thro
+         rt.host.slots.request.at[this.ix].body = pair.0
+         r.body = pair.1
+     }
+-    r.headers = copy_headers(mut rt,r.headers,if r.mode is .NoCors { "request-no-cors" } else { "request" })
++    let guard = header_guard(rt,if r.mode is .NoCors { "request-no-cors" } else { "request" })
++    r.headers = copy_headers(mut rt,r.headers,guard)
+     let parent = value_handle(rt,r.signal)
+     r.signal = fetch_signal(mut rt,parent)
+     add_request(mut rt,move r)
+@@ -192,7 +198,8 @@ priv fn response_init(mut rt: js.Runtime, init: ResponseInit, has_body: bool) ->
+         if b == 127 || b < 32 && b != 9 { fail rt.type_error("Invalid status text") }
+     }
+     if has_body && null_status(init.status) { fail rt.type_error("Response with null body status cannot have body") }
+-    let h = make_headers(mut rt,init.headers,"response")?
++    let guard = header_guard(rt,"response")
++    let h = make_headers(mut rt,init.headers,guard)?
+     Response { status:init.status,text:init.status_text.clone(),headers:wrap_headers(mut rt,h) }
+ }
+ pub fn Response_new(mut rt: js.Runtime, body: Option<BodyInit>, init: ResponseInit) -> Handle fails { js.Throw } {
+diff --git a/pkg/engine/web/page_advance.blood b/pkg/engine/web/page_advance.blood
+index bc6e176..94d13cd 100644
+--- a/pkg/engine/web/page_advance.blood
++++ b/pkg/engine/web/page_advance.blood
+@@ -82,6 +82,12 @@ priv fn next_due(h: Host, end: u64) -> u64 {
+     at
+ }
+ 
++/// Is there nothing left that could ask the network for something before `end`? No answer, message, timer or
++/// frame is due until then, and no other thread has a part in the page.
++pub fn Host.nothing_before(h: Host, end: u64) -> bool {
++    h.active == 0 && h.backlog.is_empty() && h.bound.is_empty() && h.platform.workers.is_empty() && h.scheduler.virtual_ns == 0 && next_due(h, end) == end
++}
++
+ /// Requests whose answer the page may be waiting for. Open sockets and font lists aren't.
+ priv fn answers_due(h: Host) -> bool {
+     if h.active == 0 { return false }

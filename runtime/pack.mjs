@@ -1,5 +1,5 @@
 // Puts CodeceptJS, what it needs and the Node modules it is written against at the end of the engine's binary.
-//   node pack.mjs [--codeceptjs DIR] [--core FILE] [--out FILE] [--archive FILE] [--notices FILE] [--version VERSION]
+//   node pack.mjs [--codeceptjs DIR] [--browser DIR] [--core FILE] [--out FILE] [--archive FILE] [--notices FILE] [--version VERSION]
 // Pack on the system the binary is for: the constants of its Node modules are those of the Node that runs this.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -12,8 +12,9 @@ import { build } from 'esbuild'
 const here = import.meta.dirname
 const { values: options } = parseArgs({
   options: {
-    codeceptjs: { type: 'string', default: path.join(here, '../../CodeceptJS') },
-    core: { type: 'string', default: path.join(here, '../out/bloodcept-core') },
+    codeceptjs: { type: 'string', default: path.join(here, '../out/CodeceptJS') },
+    browser: { type: 'string', default: path.join(here, '../out/blood-browser') },
+    core: { type: 'string', default: path.join(here, '../out/bloodcept-release') },
     out: { type: 'string', default: path.join(here, '../out/bloodcept') },
     archive: { type: 'string', default: path.join(here, '../out/bloodcept.pack') },
     notices: { type: 'string', default: path.join(here, '../out/NOTICES.txt') },
@@ -188,9 +189,8 @@ for (const name of instead) {
 }
 
 // What a release has to say about whose code is in it.
-const top = path.join(here, '..')
 const licences = dir => fs.readdirSync(dir).filter(name => /^(licen[cs]e|copying|notice)/i.test(name) && fs.statSync(path.join(dir, name)).isFile()).map(name => fs.readFileSync(path.join(dir, name), 'utf8').trim())
-const notices = ['LICENSE', 'THIRD-PARTY.md', 'UNICODE-LICENSE.txt', 'pkg/fonts/OFL.txt', 'pkg/avif/NOTICE', 'pkg/webcrypto/LICENSE', 'packaging/blood-notices.md'].map(file => [file, [fs.readFileSync(path.join(top, file), 'utf8').trim()]])
+const notices = ['LICENSE', 'THIRD-PARTY.md', 'UNICODE-LICENSE.txt', 'pkg/fonts/OFL.txt', 'pkg/avif/NOTICE', 'pkg/webcrypto/LICENSE', 'packaging/blood-notices.md'].map(file => [file, [fs.readFileSync(path.join(options.browser, file), 'utf8').trim()]])
 for (const dir of [codecept, ...[...used].sort()]) {
   const { name, version, license } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json')))
   const texts = licences(dir)

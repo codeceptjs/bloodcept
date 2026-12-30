@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # The CodeceptJS that goes in. runtime/overrides replaces some of its files, so try a newer one before changing this.
-  CODECEPTJS_REF: d4b76242c1045b3ca7b32b08f87fce63dc837252
-
 jobs:
   build:
     name: ${{ matrix.system }}
@@ -37,22 +33,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: codeceptjs/CodeceptJS
-          ref: ${{ env.CODECEPTJS_REF }}
-          path: out/CodeceptJS
-          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Blood Browser and CodeceptJS
+        run: |
+          engine/fetch.sh
+          runtime/fetch.sh
       - name: Memory for the compiler
         # It takes about 17 GB. macOS makes its own swap.
         if: runner.os == 'Linux'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          packaging/ci/provision-compiler-memory.sh
+          out/blood-browser/packaging/ci/provision-compiler-memory.sh
       - name: Compiler
+        working-directory: out/blood-browser
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             sudo apt-get update -qq
@@ -67,22 +62,22 @@ jobs:
           ./install.sh toolchain
           echo "$HOME/.blood/bin" >>"$GITHUB_PATH"
       - name: Engine
+        working-directory: out/blood-browser
         run: |
-          blood build pkg/app --release -o out/bloodcept-release
+          blood build pkg/app --release -o ../bloodcept-release
           # Signed before CodeceptJS goes behind it: codesign refuses a program with something at its end, macOS runs it.
-          if [[ "$RUNNER_OS" == macOS ]]; then codesign --force --sign - --identifier io.codecept.bloodcept out/bloodcept-release; fi
+          if [[ "$RUNNER_OS" == macOS ]]; then codesign --force --sign - --identifier io.codecept.bloodcept ../bloodcept-release; fi
       - name: CodeceptJS
+        working-directory: runtime
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          (cd out/CodeceptJS && npm install --omit=dev --ignore-scripts --no-package-lock --no-audit --no-fund)
-          cd runtime
           npm ci --no-audit --no-fund
           version=${TAG#v}
-          node pack.mjs --core ../out/bloodcept-release --codeceptjs ../out/CodeceptJS --version "${version:-0.0.0-dev}"
+          node pack.mjs --version "${version:-0.0.0-dev}"
       - name: Test
         run: |
-          node tests/bloodcept/smoke.mjs out/bloodcept
+          node tests/smoke.mjs out/bloodcept
           if [[ "$RUNNER_OS" == Linux ]]; then
             newest=$(objdump -T out/bloodcept-release | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
             echo "Newest glibc symbol: $newest"
