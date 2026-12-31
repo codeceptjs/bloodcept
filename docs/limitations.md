@@ -53,7 +53,7 @@ Decorators do not work. In a file with a `namespace`, lines in stack traces can 
 Tests see Node 22 as the version, but only a part of its modules is there. The rest can be imported and fails when it is called, with a message such as `crypto.createCipheriv is not supported by bloodcept`.
 
 - **Sockets**: `net`, `tls`, `dgram`, `http2` and `http.createServer`. `fetch` and requests with `http` and `https` work. Packages that open connections themselves, such as database drivers, cannot connect.
-- **Child processes** run to their end before anything else goes on, and cannot be given input. A server started from a test or from `bootstrap` blocks the run, so start the application before bloodcept. `fork` fails.
+- **Child processes**: `spawn`, `exec` and `execFile` work, and so does `webServer` in the configuration. `fork` fails, and `spawnSync`, `execSync` and `execFileSync` cannot be given input.
 - **Threads**: `worker_threads` and `cluster`.
 - **`crypto`**: ciphers, signatures, keys, `scrypt` and `pbkdf2`. MD5, SHA-1, SHA-256 and SHA-512 hashes, HMAC and random values work.
 - **`zlib`**: Brotli.

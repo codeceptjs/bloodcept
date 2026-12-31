@@ -23,7 +23,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq fonts-liberation
           curl -fsSL https://github.com/codeceptjs/bloodcept/releases/latest/download/bloodcept-linux-x64.tar.gz | sudo tar -xz --no-same-owner -C /usr/local/bin bloodcept
-      # Start your application here, unless the tests use a deployed one.
+      # Start your application here or with webServer in the configuration, unless the tests use a deployed one.
       - run: bloodcept run
       - uses: actions/upload-artifact@v7
         if: failure()

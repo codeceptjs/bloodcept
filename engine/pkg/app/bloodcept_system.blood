@@ -1,13 +1,22 @@
 /// The thread that makes the system calls of the test program, one after another.
 namespace app
 
+/// A process that runs beside the program.
+priv linear struct Running { pid: u32, child: std.sys.IoChild }
+
 priv fn system_thread(calls: std.sync.Channel<js.SysCall>, answers: std.sync.Sink<js.SysValue>)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } {
+    let running = Vec.new_linear<Running>()
     while move (try calls.recv()) is .Ok(call) {
         let js.SysCall { id, args, quiet } = move call
-        let answer = system_answer(id, args)
+        let answer = system_answer(id, args, mut running)
         if !quiet { let _ = answers.send(move answer) }
     }
+    // What still runs outlives us, as it outlives Node.
+    Vec.drain_with(move running, { move r => {
+        let Running { child, .. } = move r
+        if move child.detach() is .Err(e) { let std.sys.IoDetachError { child, .. } = move e; child.abort() }
+    } })
 }
 
 priv fn system_code(kind: std.sys.IoKind) -> str {
@@ -52,13 +61,13 @@ priv fn system_kind(kind: std.sys.FileKind) -> js.SysValue {
     .Number(match kind { .File => 1.0, .Dir => 2.0, .Symlink => 3.0, .Other => 4.0 })
 }
 
-priv fn system_answer(id: u32, args: Vec<js.SysValue>) -> js.SysValue
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } {
-    try { system_call(id, args)? } catch { std.sys.IoError { kind, .. } => .Fail(system_code(kind)) }
+priv fn system_answer(id: u32, args: Vec<js.SysValue>, mut running: Vec<Running>) -> js.SysValue
+    needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } {
+    try { if id >= 22 { system_running(id, args, mut running)? } else { system_call(id, args)? } } catch { std.sys.IoError { kind, .. } => .Fail(system_code(kind)) }
 }
 
 priv fn system_call(id: u32, args: Vec<js.SysValue>) -> js.SysValue
-    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } fails { std.sys.IoError } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Random, std.sys.Clock, std.os.Libc, Sys } fails { std.sys.IoError } {
     match id {
         1 => .Text(std.text.from_utf8_lossy(std.sys.Fs.read(system_text(args, 0))?))
         2 => .Bytes(std.sys.Fs.read(system_text(args, 0))?)
@@ -120,7 +129,7 @@ priv fn system_call(id: u32, args: Vec<js.SysValue>) -> js.SysValue
         }
         17 => system_exec(args)?
         18 => match move (try std.sys.Random.bytes(system_number(args, 0).to_u64())) { .Ok(b) => .Bytes(move b), .Err(_) => .Fail("EIO") }
-        19 => match try std.sys.Process.kill(system_number(args, 0).to_u64(), system_number(args, 1).to_i32()) { .Ok(_) => .Nothing, .Err(e) => .Fail(if e.code == 3 { "ESRCH" } else { "EPERM" }) }
+        19 => system_kill(system_number(args, 0), system_number(args, 1).to_i32())
         20 => { std.sys.Clock.sleep(std.time.millis(system_number(args, 0).to_i64())); .Nothing }
         21 => system_typescript(system_bytes(args, 0), system_flag(args, 1), system_flag(args, 2))
         _ => .Fail("ENOSYS")
@@ -136,9 +145,17 @@ priv fn system_typescript(source: Vec<u8>, module: bool, rewrite: bool) -> js.Sy
     .Text(std.text.from_utf8_lossy(out))
 }
 
-/// JSON `{program, args, cwd, env, timeout, inherit}` in, `[status, signal, stdout, stderr]` out.
-priv fn system_exec(args: Vec<js.SysValue>) -> js.SysValue needs { std.sys.Process } fails { std.sys.IoError } {
-    let v = std.json.Value.parse(system_text(args, 0)) ?? return .Fail("EINVAL")
+/// A number below -1 is a group of processes. 0 would be our own group and -1 every process there is: both fail.
+priv fn system_kill(pid: f64, signal: i32) -> js.SysValue needs { std.sys.Process, std.sys.ProcSys } {
+    let done: std.Result<(), std.os.Errno> = try {
+        if pid < -1.0 { let _ = std.sys.ProcSys.send_signal(pid.to_i32(), signal)? } else { std.sys.Process.kill(pid.to_u64(), signal)? }
+        .Ok(())
+    } catch { e => .Err(e) }
+    match done { .Ok(_) => .Nothing, .Err(e) => .Fail(if e.code == 3 { "ESRCH" } else if e.code == 22 { "EINVAL" } else { "EPERM" }) }
+}
+
+/// JSON `{program, args, cwd, env}`.
+priv fn system_command(v: std.json.Value) -> std.sys.Command {
     let cmd = std.sys.command(j_str(v, "program"))
     let list = j_at(v, "args")
     for i in 0..list.len() { if list.at_view(i) is .Some(x) { cmd.args.push(base.own(x.as_str() ?? "")) } }
@@ -147,12 +164,79 @@ priv fn system_exec(args: Vec<js.SysValue>) -> js.SysValue needs { std.sys.Proce
     let vars: Vec<str> = []
     for i in 0..env.len() { if env.at_view(i) is .Some(x) { vars.push(base.own(x.as_str() ?? "")) } }
     cmd.env = .Some(vars)
+    cmd
+}
+
+/// JSON of a command with `{timeout, inherit}` in, `[status, signal, stdout, stderr]` out.
+priv fn system_exec(args: Vec<js.SysValue>) -> js.SysValue needs { std.sys.Process } fails { std.sys.IoError } {
+    let v = std.json.Value.parse(system_text(args, 0)) ?? return .Fail("EINVAL")
+    let cmd = system_command(v)
     cmd.timeout_ns = j_num(v, "timeout", 0.0).to_u64() * 1_000_000
     if j_bool(v, "inherit", false) { cmd.stdout = .Inherit; cmd.stderr = .Inherit }
     let std.sys.BytesOutput { status, stdout, stderr, .. } = std.sys.run_bytes(cmd, 268_435_456)?
     let code: js.SysValue = if status is .Code { code } { .Number(code.to_f64()) } else { .Null }
     let signal: js.SysValue = if status is .Signal { number } { .Number(number.to_f64()) } else { .Null }
     .List([move code, move signal, .Bytes(move stdout), .Bytes(move stderr)])
+}
+
+priv fn system_stream(mode: str) -> std.sys.Stream {
+    match mode { "pipe" => .Capture, "inherit" => .Inherit, _ => .Null }
+}
+
+/// What a process has written since the last time. Is there more to come?
+priv fn system_output(mut child: std.sys.IoChild, errors: bool, mut into: std.bytes.Bytes) -> bool fails { std.sys.IoError } {
+    while into.len() < 1_048_576 {
+        let read = if errors { try child.read_stderr_within(mut into, 0) } else { try child.read_stdout_within(mut into, 0) }
+        match read {
+            .Ok(n) => if n == 0 { return false }
+            .Err(e) => { if e.kind is .TimedOut { return true }; fail e }
+        }
+    }
+    true
+}
+
+/// Processes that run beside the program, by their numbers. None of these calls waits.
+priv fn system_running(id: u32, args: Vec<js.SysValue>, mut running: Vec<Running>) -> js.SysValue needs { std.sys.Process } fails { std.sys.IoError } {
+    if id == 22 {
+        // JSON of a command with `{stdin, stdout, stderr, detached}` in, its number out.
+        let v = std.json.Value.parse(system_text(args, 0)) ?? return .Fail("EINVAL")
+        let stdin: std.sys.StdinMode = match j_str(v, "stdin") { "pipe" => .Pipe, "inherit" => .Inherit, _ => .Null }
+        let child = std.sys.spawn_io(system_command(v), std.sys.SpawnOptions {
+            stdin, stdout: system_stream(j_str(v, "stdout")), stderr: system_stream(j_str(v, "stderr"))
+            own_group: false, reset_sigpipe: true, detached: j_bool(v, "detached", false)
+        })?
+        let pid = child.pid()
+        running.push_linear(Running { pid, child: move child })
+        return .Number(pid.to_f64())
+    }
+    let at: u64 = 0
+    while at < running.len_linear() && running[at].pid.to_f64() != system_number(args, 0) { at += 1 }
+    if at == running.len_linear() { return .Fail("ESRCH") }
+    match id {
+        23 => {
+            // Whether to read stdout and stderr in; both, whether they are open, whether it has ended, the status and the signal out.
+            let ended = running[at].child.try_wait()?
+            let out = std.bytes.Bytes.new()
+            let err = std.bytes.Bytes.new()
+            let more_out = !system_flag(args, 1) || system_output(mut running[at].child, false, mut out)?
+            let more_err = !system_flag(args, 2) || system_output(mut running[at].child, true, mut err)?
+            let status: js.SysValue = if ended is .Some(.Code { code }) { .Number(code.to_f64()) } else { .Null }
+            let signal: js.SysValue = if ended is .Some(.Signal { number }) { .Number(number.to_f64()) } else { .Null }
+            if ended.is_some() && !more_out && !more_err {
+                if move (try running.swap_remove(at)) is .Ok(r) { let Running { child, .. } = move r; let _ = child.close_exit()? }
+            }
+            .List([
+                .Bytes(std.bytes.Bytes.into_vec(move out)), .Bytes(std.bytes.Bytes.into_vec(move err)), .Yes(more_out), .Yes(more_err)
+                .Yes(ended.is_some()), move status, move signal
+            ])
+        }
+        24 => match try running[at].child.write_some(system_bytes(args, 1)) {
+            .Ok(n) => .Number(n.to_f64())
+            .Err(e) => { if !(e.kind is .WouldBlock) { fail e }; .Number(0.0) }
+        }
+        25 => { running[at].child.close_stdin(); .Nothing }
+        _ => .Fail("ENOSYS")
+    }
 }
 
 /// What doesn't change while the program runs, as JSON.

@@ -68,7 +68,7 @@ A pack can also be tried without writing a program: set `BLOODCEPT_PACK` to the 
 node tests/smoke.mjs out/bloodcept
 ```
 
-This serves a few pages and runs the project in `tests/`: page objects, a custom helper, frames, tabs, popups, sessions, a page that cannot be opened, TypeScript, files, commands and requests, and one test that has to fail.
+This serves a few pages and runs the project in `tests/`: page objects, a custom helper, frames, tabs, popups, sessions, a page that cannot be opened, TypeScript, files, processes, a server started by `webServer`, requests, and one test that has to fail.
 
 For a wider check, compare the acceptance suite of CodeceptJS on Node and on bloodcept. In the checkout of CodeceptJS, start its test site with `npm run test-app:start` (it needs PHP), then run the suite with `bloodcept run --config test/acceptance/codecept.Playwright.js`.
 

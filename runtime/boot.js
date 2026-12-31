@@ -7,6 +7,7 @@
   const CALLS = {
     readText: 1, readBytes: 2, write: 3, stat: 4, list: 5, mkdir: 6, remove: 7, removeTree: 8, rename: 9, realpath: 10,
     readlink: 11, symlink: 12, copy: 13, chmod: 14, setTimes: 15, out: 16, exec: 17, random: 18, kill: 19, sleep: 20, typescript: 21,
+    start: 22, look: 23, feed: 24, endFeed: 25,
   }
   const sys = {}
   for (const name in CALLS) sys[name] = (...args) => blood.sys(CALLS[name], ...args)
