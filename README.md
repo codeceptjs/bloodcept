@@ -116,6 +116,6 @@ The tests run in the main process and every page in a process of its own. [Devel
 
 ## Credits and licence
 
-The browser and its JavaScript engine are [Blood Browser](https://github.com/context-dot-dev/blood-browser) 0.1.12. It is not in this repository: the build downloads it and applies [a small patch](engine/blood-browser.patch).
+The browser and its JavaScript engine are [Blood Browser](https://github.com/context-dot-dev/blood-browser) 0.1.13. It is not in this repository: the build downloads it and applies [a small patch](engine/blood-browser.patch).
 
 bloodcept is under the [MIT licence](LICENSE). The notices of everything bundled are in `NOTICES.txt` in every release archive.

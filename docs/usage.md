@@ -132,7 +132,7 @@ What a package can use of Node is described in [Limitations](limitations.md#node
 
 ## The browser alone
 
-`bloodcept browser` is the `blood-browser` command, with everything described in [its README](https://github.com/context-dot-dev/blood-browser/blob/v0.1.12/README.md#commands):
+`bloodcept browser` is the `blood-browser` command, with everything described in [its README](https://github.com/context-dot-dev/blood-browser/blob/v0.1.13/README.md#commands):
 
 ```sh
 bloodcept browser screenshot http://localhost:8080 -o page.png

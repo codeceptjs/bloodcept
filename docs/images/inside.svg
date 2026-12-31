@@ -67,7 +67,7 @@
   <text x="24" y="34" class="kicker" fill="#DC1F3A" xml:space="preserve">Browser</text>
   <text x="24" y="62" class="title" fill="#111827" xml:space="preserve">Blood Browser</text>
   <text x="300" y="60" class="body" fill="#4B5563" xml:space="preserve">Loads, draws and controls the pages.</text>
-  <text x="620" y="34" class="mono-sm" fill="#64748B" text-anchor="end" xml:space="preserve">0.1.12, no Chromium</text>
+  <text x="620" y="34" class="mono-sm" fill="#64748B" text-anchor="end" xml:space="preserve">0.1.13, no Chromium</text>
 </g>
 </g>
 <line x1="258" y1="208" x2="292.6" y2="208" stroke="#DC1F3A" stroke-width="2.4" stroke-linecap="round" marker-end="url(#arrowRed)"/>

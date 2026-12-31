@@ -32,7 +32,7 @@ Blood Browser and CodeceptJS are not in this repository. The build downloads bot
 | `runtime/pack.mjs` | bundles the libraries, collects CodeceptJS, writes the archive, the program and `NOTICES.txt` |
 | `tests/` | the smoke tests |
 
-The layout of the browser is described in its [Architecture](https://github.com/context-dot-dev/blood-browser/blob/v0.1.12/docs/ARCHITECTURE.md).
+The layout of the browser is described in its [Architecture](https://github.com/context-dot-dev/blood-browser/blob/v0.1.13/docs/ARCHITECTURE.md).
 
 ## Build
 
@@ -91,5 +91,6 @@ The version in the tag is `process.versions.bloodcept` in tests. `bloodcept --ve
 
 1. Set the commit in `engine/fetch.sh` and run it.
 2. If the patch does not apply, make the changes by hand in `out/blood-browser` and run `engine/save.sh`.
-3. If its `install.sh` names a newer Blood compiler, put the same version into `engine/Dockerfile` and `runtime/node/process.js`.
-4. [Build](#build) and run the [tests](#tests).
+3. If the compiler refuses closures (`second_class_closure`) in files that we do not change, more than 4096 types can be reached from `js.Runtime` ([blood#12246](https://github.com/anomalyco/blood/issues/12246)). Keep what we add to it behind the handle in `js.Program`.
+4. If its `install.sh` names a newer Blood compiler, put the same version into `engine/Dockerfile` and `runtime/node/process.js`.
+5. [Build](#build) and run the [tests](#tests).

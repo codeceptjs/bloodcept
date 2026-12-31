@@ -1,17 +1,17 @@
 diff --git a/pkg/app/cdp_cycle.blood b/pkg/app/cdp_cycle.blood
-index 7ff30d7..8237969 100644
+index 7d7cf6f..764eef4 100644
 --- a/pkg/app/cdp_cycle.blood
 +++ b/pkg/app/cdp_cycle.blood
-@@ -250,6 +250,7 @@ priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, m
-     set_network(mut job, config)
+@@ -251,6 +251,7 @@ priv fn serve_assignment(q: Crew, out: std.sync.Sink<Vec<u8>>, mut line: Line, m
      let settings = net_config(job) ?? return 0
+     settings.block_requests = config.block_requests.clone()
      settings.allow_origins = config.allow_origins.clone()
 +    settings.cache_dir = config.cache_dir.clone()
  
      let cmds = std.sync.Channel.unbounded<net.Cmd>()
      let events = std.sync.Channel.unbounded<net.Event>()
 diff --git a/pkg/app/cdp_front.blood b/pkg/app/cdp_front.blood
-index 53b517e..b120ff0 100644
+index 939af54..f2ca6ce 100644
 --- a/pkg/app/cdp_front.blood
 +++ b/pkg/app/cdp_front.blood
 @@ -17,6 +17,8 @@ priv struct Peer {
@@ -23,7 +23,7 @@ index 53b517e..b120ff0 100644
      rx: std.bytes.Bytes
      tx: std.bytes.Bytes
      sent: u64 = 0
-@@ -153,6 +155,8 @@ priv struct CdpPageConfig {
+@@ -158,6 +160,8 @@ priv struct CdpPageConfig {
      allow_origins: Vec<str> = []
      /// Trusted local operator setting, parsed only by `serve --cdp`; never from DevTools.
      memory_limit: u64 = js.PAGE_LIMIT
@@ -32,7 +32,7 @@ index 53b517e..b120ff0 100644
  }
  
  priv struct Front {
-@@ -288,6 +292,7 @@ priv fn put(fd: i32, bytes: [u8], pipe: bool) -> i64 needs { Sys } {
+@@ -293,6 +297,7 @@ priv fn put(fd: i32, bytes: [u8], pipe: bool) -> i64 needs { Sys } {
  }
  
  priv fn flush_peer(mut f: Front, i: u64) needs { std.sys.Poll, Sys } {
@@ -41,10 +41,10 @@ index 53b517e..b120ff0 100644
      let all = f.peers[i].tx.len()
      while f.peers[i].sent < all {
 diff --git a/pkg/app/cdp_nav.blood b/pkg/app/cdp_nav.blood
-index f4308e2..54994ca 100644
+index b00e081..b7bf764 100644
 --- a/pkg/app/cdp_nav.blood
 +++ b/pkg/app/cdp_nav.blood
-@@ -390,7 +390,7 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
+@@ -402,7 +402,7 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
              c.lifecycle(f, "networkAlmostIdle")
          }
          if c.frames[i].seen.dom && !c.frames[i].seen.idle && c.nav.is_none() && p.host.active == 0
@@ -53,7 +53,7 @@ index f4308e2..54994ca 100644
              c.frames[i].seen.idle = true
              c.lifecycle(f, "networkIdle")
          }
-@@ -408,6 +408,15 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
+@@ -420,6 +420,15 @@ priv fn sync_phases(mut c: Cdp, mut p: web.Page) {
  }
  
  priv const IDLE_AFTER: u64 = 500_000_000
@@ -69,7 +69,7 @@ index f4308e2..54994ca 100644
  
  /// When the loop must look again though nothing happens.
  priv fn next_look(c: Cdp, p: web.Page) -> u64 {
-@@ -423,7 +432,7 @@ priv fn next_look(c: Cdp, p: web.Page) -> u64 {
+@@ -435,7 +444,7 @@ priv fn next_look(c: Cdp, p: web.Page) -> u64 {
      for f in c.frames {
          if !f.live || f.worker != 0 || !f.seen.dom { continue }
          if !f.seen.almost { far = std.num.min(far, std.num.max(now + 1_000_000, p.host.quiet_two_since + IDLE_AFTER)) }
@@ -79,20 +79,21 @@ index f4308e2..54994ca 100644
      far
  }
 diff --git a/pkg/app/main.blood b/pkg/app/main.blood
-index c49417f..49b9868 100644
+index ce27e4e..ffa4ea3 100644
 --- a/pkg/app/main.blood
 +++ b/pkg/app/main.blood
-@@ -28,6 +28,8 @@ pub fn main() -> u8 {
+@@ -28,7 +28,8 @@ pub fn main() -> u8 {
              return 1
          }
          try {
+-            maybe_offer_update(args)
 +            if is_program(args) { return program_main(args)? }
 +            if args.len() > 0 && args[0] == "browser" { let _ = try args.remove(0) }
              if args.len() > 0 && args[0] is "run" | "agent" {
                  if std.os.target() is .Windows { std.sys.Stdio.eprintln("blood-browser: run and agent are not available in the experimental Windows build. Use WSL: https://github.com/context-dot-dev/blood-browser/blob/main/docs/WINDOWS.md"); return 2 }
                  return agent_command(args)?
 diff --git a/pkg/app/package.blood b/pkg/app/package.blood
-index 1706e17..7c7f117 100644
+index b00dc76..4dea877 100644
 --- a/pkg/app/package.blood
 +++ b/pkg/app/package.blood
 @@ -4,7 +4,7 @@ Package {
@@ -102,10 +103,10 @@ index 1706e17..7c7f117 100644
 -    ffi: Ffi { symbols: ["blood_windows_chain", "clock_getcpuclockid", "clock_gettime", "memfd_create", "pipe2", "splice", "sendfile", "getpagesize", "proc_pidinfo", "prctl", "setrlimit", "read", "write", "recv", "send", "shutdown", "close", "posix_spawn*", "waitpid", "kill", "getppid", "getpid", "fork", "dup2", "socket", "bind", "listen", "connect", "accept4", "getsockopt"] }
 +    ffi: Ffi { symbols: ["blood_windows_chain", "clock_getcpuclockid", "clock_gettime", "memfd_create", "pipe2", "splice", "sendfile", "getpagesize", "proc_pidinfo", "prctl", "setrlimit", "read", "write", "recv", "send", "shutdown", "close", "posix_spawn*", "waitpid", "kill", "getppid", "getpid", "fork", "dup2", "socket", "bind", "listen", "connect", "accept4", "getsockopt", "bloodcept_typescript"], common: Link { libs: ["bloodcept_typescript"], lib_dirs: ["native"] }, linux: Link { libs: ["gcc_eh"] } }
      deps: [
+         Dep { name: "jsjit", allow_ffi: true }
          Dep { name: "webgl" }, Dep { name: "base" }, Dep { name: "dom" }, Dep { name: "css" }, Dep { name: "engine" }, Dep { name: "net" }
-         Dep { name: "netio", caps: [.Clock, .Fs, .Net, .Process, .Env, .Random, .Scheduler] }
 diff --git a/pkg/app/worker.blood b/pkg/app/worker.blood
-index e0a2e92..c96eb89 100644
+index 8a776e6..b29b137 100644
 --- a/pkg/app/worker.blood
 +++ b/pkg/app/worker.blood
 @@ -9,6 +9,7 @@ pub const WORKER_ARG: str = "__worker"
@@ -131,10 +132,10 @@ index fadce5f..ab7895e 100644
      }
      // PromiseResolve can run a then getter before the temporary wrapper
 diff --git a/pkg/engine/js/heap.blood b/pkg/engine/js/heap.blood
-index 42e1ab4..b9218ed 100644
+index 92d49b3..4845314 100644
 --- a/pkg/engine/js/heap.blood
 +++ b/pkg/engine/js/heap.blood
-@@ -694,6 +694,7 @@ priv fn mark_roots(mut rt: Runtime) {
+@@ -761,6 +761,7 @@ priv fn mark_roots(mut rt: Runtime) {
      for i in 0..rt.realms.len() { rt.mark(rt.realms[i].lexical) }
      for i in 0..rt.symbol_registry.len() { rt.mark(rt.symbol_registry[i]) }
      for i in 0..rt.unhandled.len() { rt.mark(rt.unhandled[i]) }
@@ -142,7 +143,7 @@ index 42e1ab4..b9218ed 100644
      let top = rt.top.to_u64()
      for i in 0..std.num.min(top, rt.stack.len()) { rt.mark(rt.stack[i]) }
      // What is above is left over; wipe it, or it could name a cell that is freed now and marked later.
-@@ -711,6 +712,7 @@ priv fn mark_roots(mut rt: Runtime) {
+@@ -778,6 +779,7 @@ priv fn mark_roots(mut rt: Runtime) {
          rt.mark(j.b)
          rt.mark(j.c)
          rt.mark(j.d)
@@ -151,10 +152,10 @@ index 42e1ab4..b9218ed 100644
      for i in 0..rt.handlers.len() { rt.mark(rt.handlers[i].env) }
      for i in 0..rt.frames.len() { rt.mark(rt.frames[i].new_target) }
 diff --git a/pkg/engine/js/module.blood b/pkg/engine/js/module.blood
-index e04d4ac..27f0a07 100644
+index dd9aff7..7d8cb89 100644
 --- a/pkg/engine/js/module.blood
 +++ b/pkg/engine/js/module.blood
-@@ -88,7 +88,15 @@ pub fn Runtime.run_module_program(mut rt: Runtime, move tree: js.ast.Program, ur
+@@ -91,7 +91,15 @@ pub fn Runtime.run_module_program(mut rt: Runtime, move tree: js.ast.Program, ur
      evaluate_graph(mut rt, id)?
  }
  
@@ -171,7 +172,7 @@ index e04d4ac..27f0a07 100644
      if rt.units[unit].referrer is .Some(from) { return resolve_url(rt,from,name) }
      resolve_url(rt,rt.units[unit].name,name)
  }
-@@ -108,6 +116,12 @@ priv fn resolve_url(rt: Runtime, from: str, name: str) -> Option<str> {
+@@ -111,6 +119,12 @@ priv fn resolve_url(rt: Runtime, from: str, name: str) -> Option<str> {
  
  priv fn module_source(mut rt: Runtime, url: str, json: bool) -> str fails { Throw } {
      if rt.modules.sources.get_view(url) is .Some(src) { return base.own(src) }
@@ -184,7 +185,7 @@ index e04d4ac..27f0a07 100644
      if rt.module_loader is .Some(hook) {
          let load = hook.load
          if load(mut rt.host, url, json) is .Some(src) { return src.clone() }
-@@ -208,7 +222,7 @@ priv fn fetch_graph(mut rt: Runtime, url: str, json: bool, entry: Option<view st
+@@ -228,7 +242,7 @@ priv fn fetch_graph(mut rt: Runtime, url: str, json: bool, entry: Option<view st
              rt.modules.entries[id].deps.push(dep)
              continue
          }
@@ -193,7 +194,7 @@ index e04d4ac..27f0a07 100644
          let attrs = rt.units[unit].tree.list(req.attributes)
          if attrs.len() == 2 && rt.units[unit].tree.str(attrs[0]).eq("type") {
              let kind = rt.units[unit].tree.str(attrs[1])
-@@ -475,7 +489,8 @@ priv fn module_dispatch(mut rt: Runtime, id: u32, base: u32, argc: u32) -> bool
+@@ -512,7 +526,8 @@ priv fn module_dispatch(mut rt: Runtime, id: u32, base: u32, argc: u32) -> bool
      } else if id == 5 {
          let arg = rt.arg(a, 0)
          let name = rt.to_text(arg) catch { Throw { v } => { return rt.threw(v) } }
@@ -203,7 +204,7 @@ index e04d4ac..27f0a07 100644
              let error = rt.type_error("Cannot resolve $name")
              return rt.threw(error.v)
          }
-@@ -608,7 +623,7 @@ priv fn schedule_import(mut rt: Runtime, unit: u32, x: Value, options: Value, ph
+@@ -665,7 +680,7 @@ priv fn schedule_import(mut rt: Runtime, unit: u32, x: Value, options: Value, ph
          return
      }
      let referrer = rt.modules.referrers.get(unit) ?? unit
@@ -286,7 +287,7 @@ index d322548..4abc981 100644
          rt.realm = old
          rt.jobs[i] = Job { kind: 0, a: UNDEFINED, b: UNDEFINED, c: UNDEFINED, d: UNDEFINED, realm: 0 }
 diff --git a/pkg/engine/js/realm.blood b/pkg/engine/js/realm.blood
-index 5064777..d09d71f 100644
+index 5064777..4f579fc 100644
 --- a/pkg/engine/js/realm.blood
 +++ b/pkg/engine/js/realm.blood
 @@ -7,8 +7,9 @@ pub fn Runtime.new() -> Runtime fails { std.sys.IoError } {
@@ -294,14 +295,14 @@ index 5064777..d09d71f 100644
  
  pub fn Runtime.close(move rt: Runtime) {
 -    let Runtime { host, peer_heaps, .. } = move rt
-+    let Runtime { host, peer_heaps, system, .. } = move rt
++    let Runtime { host, peer_heaps, program, .. } = move rt
      peer_heaps.drain_with { move peer => peer.close() }
-+    if move system is .Some(line) { line.close() }
++    program.close()
      host.close()
  }
  
 diff --git a/pkg/engine/js/runtime.blood b/pkg/engine/js/runtime.blood
-index aa8c9bd..047f6b5 100644
+index 78fea99..dcce0b3 100644
 --- a/pkg/engine/js/runtime.blood
 +++ b/pkg/engine/js/runtime.blood
 @@ -122,7 +122,7 @@ pub struct Def {
@@ -313,17 +314,16 @@ index aa8c9bd..047f6b5 100644
  
  @derive(Copy)
  pub struct Frame {
-@@ -185,6 +185,8 @@ pub linear struct Runtime {
+@@ -190,6 +190,7 @@ pub linear struct Runtime {
      pub sync_hook: Option<web.SyncHook> = .None
      pub module_loader: Option<ModuleLoader> = .None
      priv modules: ModuleMap = ModuleMap {}
 +    pub program: Program = Program {}
-+    pub system: Option<System> = .None
      pub scope_infos: Vec<ScopeInfo>
      /// Counts changes that inline caches on prototype chains must notice: see `shape.blood`.
      pub epoch: u32
 diff --git a/pkg/engine/web/fetch_api.blood b/pkg/engine/web/fetch_api.blood
-index 945c7fb..6da27e5 100644
+index 945c7fb..a7015ea 100644
 --- a/pkg/engine/web/fetch_api.blood
 +++ b/pkg/engine/web/fetch_api.blood
 @@ -63,6 +63,11 @@ priv fn request_method(mut rt: js.Runtime, method: str) -> str fails { js.Throw
@@ -332,7 +332,7 @@ index 945c7fb..6da27e5 100644
  }
 +/// What a page may not set or read a program outside of any page may.
 +priv fn header_guard(rt: js.Runtime, guard: str) -> str {
-+    if rt.system.is_some() { return "" }
++    if rt.program.is_equipped() { return "" }
 +    base.own(guard)
 +}
  priv fn copy_headers(mut rt: js.Runtime, v: js.Value, guard: str) -> js.Value {
@@ -385,11 +385,11 @@ index bc6e176..94d13cd 100644
  priv fn answers_due(h: Host) -> bool {
      if h.active == 0 { return false }
 diff --git a/pkg/netio/cache.blood b/pkg/netio/cache.blood
-index 420136d..34229fb 100644
+index 2f4f7f3..576325c 100644
 --- a/pkg/netio/cache.blood
 +++ b/pkg/netio/cache.blood
-@@ -159,8 +159,12 @@ priv fn Cache.save(mut cache: Cache, move k: CacheKeep, write: bool) needs { std
-     cache.entries.push(move k)
+@@ -233,8 +233,12 @@ priv fn Cache.save(mut cache: Cache, move k: CacheKeep, write: bool) needs { std
+     cache.count += 1
  }
  
 -priv fn disk_ok(io: Io, h: Vec<Header>) -> bool {
@@ -403,16 +403,16 @@ index 420136d..34229fb 100644
  }
  
  priv fn cache_redirect(status:u16,headers:Vec<Header>) -> bool {
-@@ -215,7 +219,7 @@ pub fn Io.cache_try(mut io: Io, j: u32) -> bool needs { std.sys.Fs, std.sys.Net,
-                 break
+@@ -315,7 +319,7 @@ pub fn Io.cache_try(mut io: Io, j: u32) -> bool needs { std.sys.Fs, std.sys.Net,
+                 }
              }
-         }
--        if item is .None && !io.cache.dir.is_empty() && disk_ok(io, sent) {
-+        if item is .None && !io.cache.dir.is_empty() && disk_ok(io, sent, io.jobs[ji].req.dest) {
-             let disk = cache_load(io.cache.dir, url, std.num.min(io.cache.limit, io.config.max_body))
-             if disk is .Some(d) && d.meta.partition == partition && matches_vary(d.meta, sent) { item = move disk }
-         }
-@@ -364,11 +368,14 @@ pub fn Io.cache_begin(mut io: Io, ji: u64, status: u16, reason: str, headers: Ve
+             if best_slot != NONE { item = io.cache.unlink_slot(best_slot) }
+-            if item is .None && !io.cache.dir.is_empty() && disk_ok(io, sent) {
++            if item is .None && !io.cache.dir.is_empty() && disk_ok(io, sent, io.jobs[ji].req.dest) {
+                 let disk = cache_load(io.cache.dir, url, std.num.min(io.cache.limit, io.config.max_body))
+                 if disk is .Some(d) && d.meta.partition == partition && matches_vary(d.meta, sent) { item = move disk }
+             }
+@@ -478,11 +482,14 @@ pub fn Io.cache_begin(mut io: Io, ji: u64, status: u16, reason: str, headers: Ve
      let until = lifetime(headers,status,io.unix)
      if until <= io.unix && cache_seconds(net.lower(cc),"max-age").is_none() && !has_header(headers, "expires") && !has_header(headers, "etag") && !has_header(headers, "last-modified") { return }
      let sent = std.mem.take(mut io.jobs[ji].sent)

@@ -39,25 +39,71 @@ pub fn System.close(move s: System) {
     answers.release()
 }
 
-pub fn Runtime.set_system(mut rt: Runtime, move line: System) {
-    let old = std.mem.replace(mut rt.system, .Some(move line))
-    if move old is .Some(l) { l.close() }
-}
-
 pub struct Outgoing { pub kind: u32, pub id: u64, pub text: str, pub data: Vec<u8> = [] }
+
+/// What a program has and a page has not.
+pub linear struct Outfit {
+    pub line: System
+    pub outbox: Vec<Outgoing> = []
+    pub archive: Vec<u8> = []
+    /// Where in `archive` a file starts and how long it is.
+    pub files: Map<str, (u64, u64)> = Map.new()
+    /// JSON of the arguments, the environment and the like, which don't change.
+    pub info: str = "{}"
+}
 
 pub struct Program {
     /// `hook(0, referrer, specifier)` gives a module's address, `hook(1, address, json)` its source.
     pub hook: Value = UNDEFINED
-    pub outbox: Vec<Outgoing> = []
-    pub archive: Vec<u8> = []
-    pub files: Map<str, (u64, u64)> = Map.new()
     pub exit: Option<u8> = .None
     /// Follows a program through its promises: what `context` was where a reaction was made it is again where
     /// that runs. `AsyncLocalStorage` is made of it.
     pub context: Value = UNDEFINED
-    /// JSON of the arguments, the environment and the like, which don't change.
-    pub info: str = "{}"
+    /// A handle of `Outfit`, 0 in a page. Not the thing itself: Blood follows 4096 types from a borrowed value and
+    /// then refuses closures over it (anomalyco/blood#12246), and a page is nearly there without ours.
+    priv outfit: u64 = 0
+}
+
+/// Make this the realm of a program. Once, before anything runs in it.
+pub fn Program.equip(mut p: Program, move outfit: Outfit) {
+    let old = p.outfit
+    p.outfit = match move std.hot.try_box_new<Outfit>(move outfit) { .Ok(h) => h, .Err(o) => { o.close(); 0 } }
+    if old != 0 { std.hot.box_into_inner<Outfit>(old).close() }
+}
+
+pub fn Program.is_equipped(p: Program) -> bool { p.outfit != 0 }
+
+pub fn Program.close(p: Program) { if p.outfit != 0 { std.hot.box_into_inner<Outfit>(p.outfit).close() } }
+
+pub fn Outfit.new(move line: System, info: str) -> Outfit { Outfit { line: move line, info: info.clone() } }
+
+pub fn Outfit.close(move o: Outfit) {
+    let Outfit { line, .. } = move o
+    line.close()
+}
+
+pub fn Program.file(p: Program, path: str) -> Option<Vec<u8>> {
+    if p.outfit == 0 { return .None }
+    std.hot.with_box<Outfit, Option<Vec<u8>>>(p.outfit, { o =>
+        if o.files.get_cloned(path) is .Some(at) { .Some(std.slice.to_vec(o.archive[at.0..at.0 + at.1])) } else { .None }
+    })
+}
+
+pub fn Program.take_outbox(p: Program) -> Vec<Outgoing> {
+    if p.outfit == 0 { return [] }
+    std.hot.with_box_mut<Outfit, Vec<Outgoing>>(p.outfit, { mut o => std.mem.take(mut o.outbox) })
+}
+
+/// The answer to a system call, or nothing at once if it is `quiet`.
+priv fn Program.ask(p: Program, move call: SysCall) -> SysValue {
+    if p.outfit == 0 { return .Fail("ENOSYS") }
+    std.hot.with_box<Outfit, SysValue>(p.outfit, { o =>
+        let quiet = call.quiet
+        let _ = o.line.calls.send(call.clone())
+        if quiet { .Nothing } else {
+            match move (try o.line.answers.recv()) { .Ok(v) => move v, .Err(_) => .Fail("ENOSYS") }
+        }
+    })
 }
 
 /// Rejected promises nobody has handled: their reasons.
@@ -159,12 +205,7 @@ priv fn program_call(mut rt: Runtime, a: Args, quiet: bool) -> Value fails { Thr
         let v = rt.arg(a, i)
         args.push(sys_value(mut rt, v)?)
     }
-    let answer: SysValue = .Fail("ENOSYS")
-    if rt.system is .Some(line) {
-        let _ = line.calls.send(SysCall { id, args: move args, quiet })
-        if quiet { return UNDEFINED }
-        if move (try line.answers.recv()) is .Ok(v) { answer = move v }
-    }
+    let answer = rt.program.ask(SysCall { id, args: move args, quiet })
     js_value(mut rt, move answer)?
 }
 
@@ -172,7 +213,11 @@ priv fn program_native(mut rt: Runtime, id: u32, a: Args) -> Value fails { Throw
     match id {
         1 => program_call(mut rt, a, false)?
         2 => program_call(mut rt, a, true)?
-        3 => { let text = rt.program.info.clone(); rt.str(text) }
+        3 => {
+            let h = rt.program.outfit
+            let text = if h == 0 { "{}" } else { std.hot.with_box<Outfit, str>(h, { o => o.info.clone() }) }
+            rt.str(text)
+        }
         4 => {
             rt.program.exit = .Some((program_number(mut rt, a, 0)?.to_i64() & 255).to_u8())
             rt.terminated = true
@@ -194,21 +239,28 @@ priv fn program_native(mut rt: Runtime, id: u32, a: Args) -> Value fails { Throw
         }
         9 | 10 => {
             let path = program_text(mut rt, a, 0)?
-            let .Some(at) = rt.program.files.get_cloned(path) else { return NULL }
-            let part = std.slice.to_vec(rt.program.archive[at.0..at.0 + at.1])
+            let .Some(part) = rt.program.file(path) else { return NULL }
             if id == 9 { rt.str(std.text.from_utf8_lossy(part)) } else { rt.bytes_object(move part, true)? }
         }
         11 => {
-            let names: Vec<str> = []
-            for name in rt.program.files.keys_view() { names.push(name.clone()) }
-            rt.str(std.text.join(names, "\n"))
+            let h = rt.program.outfit
+            let text = if h == 0 { "" } else {
+                std.hot.with_box<Outfit, str>(h, { o =>
+                    let names: Vec<str> = []
+                    for name in o.files.keys_view() { names.push(name.clone()) }
+                    std.text.join(names, "\n")
+                })
+            }
+            rt.str(text)
         }
         12 => {
             let kind = program_number(mut rt, a, 0)?.to_u32()
             let number = program_number(mut rt, a, 1)?.to_u64()
             let text = program_text(mut rt, a, 2)?
             let data = program_bytes(mut rt, a, 3)?
-            rt.program.outbox.push(Outgoing { kind, id: number, text, data })
+            let h = rt.program.outfit
+            let m = Outgoing { kind, id: number, text, data }
+            if h != 0 { std.hot.with_box_mut<Outfit, ()>(h, { mut o => o.outbox.push(m.clone()) }) }
             UNDEFINED
         }
         13 => { let b = program_bytes(mut rt, a, 0)?; rt.str(std.text.from_utf8_lossy(b)) }

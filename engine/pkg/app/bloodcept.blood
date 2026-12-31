@@ -22,16 +22,16 @@ priv const IN_ERROR: i32 = 6
 /// The archive: files one after another, lines of `path TAB offset TAB length`, where those lines are
 /// (offset and length, eight bytes each) and the magic. Offsets count from the archive's first byte,
 /// which is what its own length, before the magic, is for.
-priv fn program_pack(mut rt: js.Runtime) -> bool needs { std.sys.Host } fails { std.sys.IoError } {
+priv fn program_pack(mut outfit: js.Outfit) -> bool needs { std.sys.Host } fails { std.sys.IoError } {
     let path = std.sys.Env.var("BLOODCEPT_PACK") ?? ""
     if path == "" { path = if std.os.target() is .Linux { "/proc/self/exe" } else { std.sys.Process.self_path()? } }
     let fd = std.sys.Fs.open(path, .Read)?
-    let read = try program_unpack(mut rt, fd)
+    let read = try program_unpack(mut outfit, fd)
     std.sys.Fs.close(move fd)?
     read?
 }
 
-priv fn program_unpack(mut rt: js.Runtime, fd: std.os.Fd) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+priv fn program_unpack(mut outfit: js.Outfit, fd: std.os.Fd) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let size = std.sys.Fs.size(fd)?
     if size < 32 { return false }
     let tail = std.bytes.Bytes.new()
@@ -51,9 +51,9 @@ priv fn program_unpack(mut rt: js.Runtime, fd: std.os.Fd) -> bool needs { std.sy
         let parts: Vec<str> = []
         for part in line.split("\t") { parts.push(base.own(part)) }
         if parts.len() != 3 { continue }
-        rt.program.files.insert(parts[0].clone(), (std.num.parse_u64(parts[1]) ?? 0, std.num.parse_u64(parts[2]) ?? 0))
+        outfit.files.insert(parts[0].clone(), (std.num.parse_u64(parts[1]) ?? 0, std.num.parse_u64(parts[2]) ?? 0))
     }
-    rt.program.archive = std.bytes.Bytes.into_vec(move data)
+    outfit.archive = std.bytes.Bytes.into_vec(move data)
     true
 }
 
@@ -131,11 +131,12 @@ priv struct ProgramState {
 priv fn program_run(move net_io: net.Handle, move line: js.System, signals: std.sys.SignalWatcher) -> u8 needs { std.tasks.Tasks, std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } fails { std.sys.IoError } {
     let io = move net_io
     defer io.close()
-    let rt = js.Runtime.new() catch { e => { line.close(); fail e } }
+    let outfit = js.Outfit.new(move line, system_info())
+    let packed = program_pack(mut outfit) catch { e => { outfit.close(); fail e } }
+    let rt = js.Runtime.new() catch { e => { outfit.close(); fail e } }
     defer rt.close()
-    rt.set_system(move line)
-    rt.program.info = system_info()
-    if !program_pack(mut rt)? {
+    rt.program.equip(move outfit)
+    if !packed {
         std.sys.Stdio.eprintln("bloodcept: this executable has no CodeceptJS in it. Build it with build.sh, or set BLOODCEPT_PACK.")
         return 2
     }
@@ -178,11 +179,11 @@ priv fn program_run(move net_io: net.Handle, move line: js.System, signals: std.
 
     let natives = rt.program_object()
     rt.define_global("__blood", natives)
-    let .Some(at) = rt.program.files.get_cloned("/bloodcept/boot.js") else {
+    let .Some(boot) = rt.program.file("/bloodcept/boot.js") else {
         std.sys.Stdio.eprintln("bloodcept: the archive has no /bloodcept/boot.js")
         return 2
     }
-    let source = std.text.from_utf8_lossy(rt.program.archive[at.0..at.0 + at.1])
+    let source = std.text.from_utf8_lossy(boot)
     let pump = rt.eval_script(source, "/bloodcept/boot.js") catch {
         js.Throw { v } => { std.sys.Stdio.eprintln(rt.format_uncaught(v)); return 1 }
     }
@@ -215,7 +216,7 @@ priv fn program_turn(mut rt: js.Runtime, mut f: Front, mut io: net.Handle, mut s
             program_error(mut rt, s, IN_REJECTION, v)
         }
     }
-    let outbox = std.mem.take(mut rt.program.outbox)
+    let outbox = rt.program.take_outbox()
     for m in move outbox {
         let js.Outgoing { kind, id, text, data } = move m
         if kind == OUT_CDP { client_message(mut f, s.peer, std.bytes.of_str(text)) }

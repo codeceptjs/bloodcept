@@ -2,7 +2,7 @@
 
 ## The browser
 
-Pages are shown by Blood Browser, not by Chromium. Many look different from Chrome in layout or detail, and audio and video are not played. Its own list is in [What works and what doesn't yet](https://github.com/context-dot-dev/blood-browser/blob/v0.1.12/docs/SUPPORT.md#not-yet). It also says that the TLS code has not been audited: do not use real secrets in tests.
+Pages are shown by Blood Browser, not by Chromium. Many look different from Chrome in layout or detail, and audio and video are not played. Its own list is in [What works and what doesn't yet](https://github.com/context-dot-dev/blood-browser/blob/v0.1.13/docs/SUPPORT.md#not-yet). It also says that the TLS code has not been audited: do not use real secrets in tests.
 
 ## Known problem
 

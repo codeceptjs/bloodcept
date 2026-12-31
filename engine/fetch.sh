@@ -4,7 +4,7 @@
 # DIR is kept as it is while engine/ stays the same. After a change in DIR run engine/save.sh.
 set -eu
 url=https://github.com/context-dot-dev/blood-browser
-commit=a14972a33970b607dfe22ae0657918fe6bc9c643 # v0.1.12
+commit=f7a9a65fd6f0f95329240d944dbe4a324b20b6b1 # v0.1.13
 here=$(cd "$(dirname "$0")" && pwd)
 dir=${1:-$here/../out/blood-browser}
 version=$(cat "$here/fetch.sh" "$here/blood-browser.patch" $(find "$here/pkg" -type f | LC_ALL=C sort) | cksum)
